@@ -1,9 +1,15 @@
 #include "deck.hpp"
 #include "poker_types.hpp"
-#include <cassert>
-#include <cstdio>
+#include <cassert> //for testing
+#include <cstdio> //for testing
+#include <cstdlib> //for shuffleDeck function
+#include <ctime> // for shuffleDeck function
 
-DeckManager::DeckManager(GameState &gs): gs(gs){};
+void swap (Card *a, Card *b);
+
+DeckManager::DeckManager(GameState &gs): gs(gs){
+    srand(time(NULL));
+};
 /*Build the deck from scratch by filling the gs.deck[] array*/
 void DeckManager::initDeck(GameMode mode){
     int index = 0; // index variable for adding cards into deck array
@@ -29,10 +35,19 @@ void DeckManager::initDeck(GameMode mode){
     gs.deck_size = index;
 }
 
-/*
+/*Randomizes deck using shuffling algorithm- Fisher Yates Algorithm*/
 void DeckManager::shuffleDeck(){
-    
+    for(int i = (gs.deck_size - 1); i >= 1; --i){
+        int j = (rand() % i) + 1;
+        swap(&gs.deck[i], &gs.deck[j]);
+    }
 }
+void swap (Card &a, Card &b){
+    int temp = *a;
+    a = &b;
+    &b = temp;
+}
+/*
 void DeckManager::dealHoleCards(){
 
 }
@@ -44,12 +59,11 @@ void DeckManager::setupDeck(GameMode mode){
 }
 */
 
-#ifdef MAIN /*test that the right cards are being placed in the deck*/
-
+#ifdef MAIN
 int main(void){
     GameState gs = {};
     DeckManager deck(gs);
-
+    /*----------------Deck Initializer Test---------------*/
     /*Tests TEXASHOLDEM Mode and the correct deck size which is 52*/
     deck.initDeck(TEXASHOLDEM);
     printf("DEBUG: deck_size = %d\n", gs.deck_size);
@@ -99,6 +113,53 @@ int main(void){
     printf("TEST 8 PASSED: Deck size remains to 52.\n");
     printf("test_initDeck: ALL PASSED \n");
 
+    /*--------------SHUFFLING TEST------------------*/
+    deck.initDeck(OMAHA);
+    //save a copy of the deck before shuffling
+    Card before[67];
+    for(int i = 0; i < gs.deck_size; i++){
+        before[i] = gs.deck[i];
+    }
+    //Call Shuffle function
+    deck.shuffleDeck();
+    //Check that deck size remained the same after shuffle
+    assert(gs.deck_size == 52);
+    printf("TEST 9 PASSED: Deck remained unchanged after shuffle.\n");
     return 0;
+    //Test to see that the card type remained the same and was not corrupted
+    int found[52] = {};
+    for(int i = 0; i < gs.deck_size; i++){ // loop for the shuffled deck
+        for(int j = 0; j < gs.deck_size; j++){ //loop for the pre-shuffled deck
+            if(gs.deck[i].suit == before[j].suit && gs.deck[i].rank == before[j].rank){
+                found[j]++;
+                break;
+            }
+        }
+    }
+
+    //every original card was found once
+    for(int i = 0; i < gs.deck_size; i++){
+        assert(found[i] == 1);
+    }
+    printf("TEST 10 PASSED: Deck still contains the same set of cards after shuffling.\n");
+    
+    //No duplicates test
+    for(int i = 0; i < gs.deck_size; i++){
+        for(int j = i + 1; j < gs.deck_size; j++){
+            assert(!(gs.deck[i].suit == gs.deck[j].suit && gs.deck[i].rank == gs.deck[j].rank));
+        }
+    }
+    printf("TEST 11 PASSED: No duplicate cards after shuffling.");
+
+    //Test that the deck order is different from the pre-shuffle order
+    int same = 0;
+    for(int i = 0; i < gs.deck_size; i++){
+        if(gs.deck[i].suit == before[i].suit && gs.deck[i].rank == before[i].rank){
+            same++;
+        }
+    }
+    assert(gs.deck_size != same);
+    printf("TEST 12 PASSED: Deck order is different from pre-shuffled deck.");
 }
+
 #endif

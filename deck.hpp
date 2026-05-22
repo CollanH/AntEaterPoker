@@ -2,8 +2,8 @@
 #define DECK_HPP
 
 #include "poker_types.hpp"
-#include <stdlib.h> //for rand() and srand()
-#include <time.h> // for time(NULL) used in seeding
+#include <cstdlib> //for rand() and srand()
+#include <ctime> // for time(NULL) used in seeding
 
 /*--------Class Declaration-----------*/
 class DeckManager{
