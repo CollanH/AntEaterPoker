@@ -4,4 +4,9 @@ project(poker)
 set(CMAKE_CXX_STANDARD 14)
 
 add_executable(poker
-        main.cpp)
+        main.cpp
+        network.h
+        network.cpp
+        network.h
+
+)
