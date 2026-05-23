@@ -64,4 +64,8 @@ typedef struct {
     char payload[256];
 } Message;
 
+struct Hand {
+
+};
+
 #endif /* POKER_TYPES_H */
