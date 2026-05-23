@@ -3,10 +3,12 @@ project(poker)
 
 set(CMAKE_CXX_STANDARD 14)
 
-add_executable(poker
+add_executable(poker_client
         main.cpp
-        network.h
+        network.hpp
+        network.cpp)
+add_executable(poker_server
+        server_main.cpp
+        network.hpp
         network.cpp
-        network.h
-
 )

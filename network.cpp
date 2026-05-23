@@ -1,3 +1,565 @@
 //
 // Created by clair on 5/21/2026.
 //
+
+#include "network.hpp"
+
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <sstream>
+
+namespace {
+constexpr size_t kMaxNameLen = sizeof(Player{}.name);
+constexpr size_t kReadBufferSize = 1024;
+
+// Retry short writes until the full payload is pushed or the socket fails.
+bool send_all(const int sockfd, const std::string& payload) {
+    const char* data = payload.c_str();
+    size_t total_sent = 0;
+    const size_t payload_size = payload.size();
+
+    while (total_sent < payload_size) {
+        const ssize_t sent = send(sockfd,
+                                  data + total_sent,
+                                  payload_size - total_sent,
+                                  0);
+
+        if (sent <= 0) {
+            return false;
+        }
+
+        total_sent += static_cast<size_t>(sent);
+    }
+
+    return true;
+}
+
+// The protocol uses a few fixed prefixes, so a small helper keeps parsing tidy.
+bool starts_with(const std::string& value, const std::string& prefix) {
+    return value.size() >= prefix.size()
+           && value.compare(0, prefix.size(), prefix) == 0;
+}
+
+// Normalizes CRLF and LF line endings into the same command representation.
+std::string trim_line(std::string line) {
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+        line.pop_back();
+    }
+
+    return line;
+}
+
+// Escapes text before embedding it into the serialized JSON response.
+std::string escape_json(const std::string& value) {
+    std::string escaped;
+    escaped.reserve(value.size());
+
+    for (const char ch : value) {
+        switch (ch) {
+            case '\\':
+                escaped += "\\\\";
+                break;
+            case '"':
+                escaped += "\\\"";
+                break;
+            case '\n':
+                escaped += "\\n";
+                break;
+            case '\r':
+                escaped += "\\r";
+                break;
+            case '\t':
+                escaped += "\\t";
+                break;
+            default:
+                escaped.push_back(ch);
+                break;
+        }
+    }
+
+    return escaped;
+}
+
+// Convert enum values into the wire-format strings used by STATE responses.
+std::string suit_to_string(const int suit) {
+    switch (suit) {
+        case SPADES:
+            return "SPADES";
+        case CLUBS:
+            return "CLUBS";
+        case HEARTS:
+            return "HEARTS";
+        case DIAMONDS:
+            return "DIAMONDS";
+        case ANTEATER:
+            return "ANTEATER";
+        default:
+            return "UNKNOWN";
+    }
+}
+
+// Convert enum values into the wire-format strings used by STATE responses.
+std::string phase_to_string(const Phase phase) {
+    switch (phase) {
+        case PREFLOP:
+            return "PREFLOP";
+        case FLOP:
+            return "FLOP";
+        case TURN:
+            return "TURN";
+        case RIVER:
+            return "RIVER";
+        case SHOWDOWN:
+            return "SHOWDOWN";
+        default:
+            return "UNKNOWN";
+    }
+}
+
+// Safely reads fixed-size C strings from poker_types.h without requiring
+// the buffer to be explicitly null-terminated.
+size_t bounded_strlen(const char* value, const size_t max_len) {
+    size_t len = 0;
+    while (len < max_len && value[len] != '\0') {
+        ++len;
+    }
+
+    return len;
+}
+} // namespace
+
+bool Client::init(const int port, const char* servaddr) {
+	sockfd = socket(AF_INET, SOCK_STREAM, 0);
+	if (sockfd < 0) {
+		std::cerr << "socket failed\n";
+		return false;
+	}
+
+	sockaddr_in addr{};
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons(port);
+
+	if (inet_pton(AF_INET, servaddr, &addr.sin_addr) != 1) {
+		std::cerr << "bad server IP\n";
+		close(sockfd);
+		sockfd = -1;
+		return false;
+	}
+
+	if (connect(sockfd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+		std::cerr << "connect failed: " << errno << "\n";
+		close(sockfd);
+		sockfd = -1;
+		return false;
+	}
+
+	return true;
+}
+
+// The client protocol is line-based, so every outbound command gets '\n'.
+bool Client::send_line(const std::string& line) const {
+    if (sockfd < 0) {
+        return false;
+    }
+
+    return send_all(sockfd, line + "\n");
+}
+
+// Reads one full protocol line. This is intentionally simple for example use;
+// the server side is where partial-read buffering lives.
+bool Client::recv_line(std::string& line) const {
+    line.clear();
+
+    if (sockfd < 0) {
+        return false;
+    }
+
+    char ch = '\0';
+    while (true) {
+        const ssize_t received = recv(sockfd, &ch, 1, 0);
+        if (received <= 0) {
+            return false;
+        }
+
+        if (ch == '\n') {
+            line = trim_line(line);
+            return true;
+        }
+
+        line.push_back(ch);
+    }
+}
+
+// Close the client socket and invalidate the handle locally.
+void Client::stop() {
+	if (sockfd >= 0) {
+		shutdown(sockfd, SHUT_RDWR);
+		close(sockfd);
+		sockfd = -1;
+	}
+}
+
+Server::Server() : Server(5) {}
+
+Server::Server(const int max_players) : max_players(max_players) {}
+
+bool Server::init(const int port) {
+	sockfd = socket(AF_INET, SOCK_STREAM, 0);
+
+	if (sockfd < 0) {
+		std::cerr << "socket failed\n";
+		return false;
+	}
+
+	int opt = 1;
+
+    // SO_REUSEADDR makes quick restarts less painful during development.
+	setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
+	sockaddr_in addr{};
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons(port);
+	addr.sin_addr.s_addr = INADDR_ANY;
+
+	if (bind(sockfd,
+			 reinterpret_cast<sockaddr*>(&addr),
+			 sizeof(addr)) < 0) {
+		std::cerr << "bind failed: " << errno << "\n";
+		stop();
+		return false;
+	}
+
+	if (listen(sockfd, max_players) < 0) {
+		std::cerr << "listen failed: " << errno << "\n";
+		stop();
+		return false;
+	}
+
+	running_ = true;
+	return true;
+}
+
+void Server::stop() {
+    running_ = false;
+
+    for (const ClientConnection& client : clients_) {
+        if (client.sockfd >= 0) {
+            shutdown(client.sockfd, SHUT_RDWR);
+            close(client.sockfd);
+        }
+    }
+    clients_.clear();
+
+	if (sockfd >= 0) {
+		shutdown(sockfd, SHUT_RDWR);
+		close(sockfd);
+		sockfd = -1;
+	}
+}
+
+bool Server::accept_mode(const int timeout_ms) {
+    if (sockfd < 0) {
+        return false;
+    }
+
+    while (running_) {
+        if (!poll_once(timeout_ms)) {
+            return !running_;
+        }
+    }
+
+    return true;
+}
+
+bool Server::poll_once(const int timeout_ms) {
+    if (!running_ || sockfd < 0) {
+        return false;
+    }
+
+    fd_set readfds;
+    FD_ZERO(&readfds);
+    FD_SET(sockfd, &readfds);
+
+    // select() needs the full set of descriptors we want to observe this tick:
+    // the listening socket for new clients and every active client socket for
+    // inbound commands.
+    int maxfd = sockfd;
+    for (const ClientConnection& client : clients_) {
+        if (client.sockfd >= 0) {
+            FD_SET(client.sockfd, &readfds);
+            maxfd = std::max(maxfd, client.sockfd);
+        }
+    }
+
+    timeval timeout{};
+    timeout.tv_sec = timeout_ms / 1000;
+    timeout.tv_usec = (timeout_ms % 1000) * 1000;
+
+    const int ready = select(maxfd + 1,
+                             &readfds,
+                             nullptr,
+                             nullptr,
+                             &timeout);
+
+    if (ready < 0) {
+        if (errno == EINTR) {
+            return true;
+        }
+
+        std::cerr << "select failed: " << errno << "\n";
+        return false;
+    }
+
+    if (ready == 0) {
+        return true;
+    }
+
+    if (FD_ISSET(sockfd, &readfds)) {
+        accept_new_client();
+    }
+
+    // We collect disconnects first so we do not erase from clients_ while
+    // iterating over it.
+    std::vector<int> disconnected_fds;
+    for (ClientConnection& client : clients_) {
+        if (client.sockfd >= 0 && FD_ISSET(client.sockfd, &readfds)) {
+            if (!read_from_client(client)) {
+                disconnected_fds.push_back(client.sockfd);
+            }
+        }
+    }
+
+    for (const int clientfd : disconnected_fds) {
+        disconnect_client(clientfd);
+    }
+
+    return true;
+}
+
+void Server::update_game_state(const GameState& state) {
+    game_state_ = state;
+    has_game_state_ = true;
+}
+
+bool Server::send_game_state_to_client(const int clientfd) {
+    if (!has_game_state_) {
+        return send_all(clientfd, "STATE {}\n");
+    }
+
+    return send_all(clientfd, "STATE " + serialize_game_state() + "\n");
+}
+
+bool Server::broadcast_game_state() {
+    std::vector<int> disconnected_fds;
+    bool sent_any = false;
+
+    // Broadcast is best-effort: failed sends are treated as disconnects so
+    // the next tick does not keep targeting dead sockets.
+    for (const ClientConnection& client : clients_) {
+        if (client.sockfd < 0) {
+            continue;
+        }
+
+        if (!send_game_state_to_client(client.sockfd)) {
+            disconnected_fds.push_back(client.sockfd);
+            continue;
+        }
+
+        sent_any = true;
+    }
+
+    for (const int clientfd : disconnected_fds) {
+        disconnect_client(clientfd);
+    }
+
+    return sent_any;
+}
+
+std::vector<ServerEvent> Server::drain_events() {
+    // The queue is intentionally simple: networking records what happened,
+    // then the game/API layer drains and interprets those events.
+    std::vector<ServerEvent> drained(events_.begin(), events_.end());
+    events_.clear();
+    return drained;
+}
+
+std::vector<int> Server::client_fds() const {
+    std::vector<int> fds;
+    fds.reserve(clients_.size());
+
+    for (const ClientConnection& client : clients_) {
+        if (client.sockfd >= 0) {
+            fds.push_back(client.sockfd);
+        }
+    }
+
+    return fds;
+}
+
+size_t Server::client_count() const {
+    return client_fds().size();
+}
+
+void Server::accept_new_client() {
+    sockaddr_in client_addr{};
+    socklen_t client_len = sizeof(client_addr);
+
+    const int clientfd = accept(sockfd,
+                                reinterpret_cast<sockaddr*>(&client_addr),
+                                &client_len);
+
+    if (clientfd < 0) {
+        std::cerr << "accept failed: " << errno << "\n";
+        return;
+    }
+
+    if (client_count() >= static_cast<size_t>(max_players)) {
+        send_all(clientfd, "ERROR server_full\n");
+        shutdown(clientfd, SHUT_RDWR);
+        close(clientfd);
+        return;
+    }
+
+    // The accepted socket becomes this client's dedicated channel for future
+    // reads and writes. The listening socket stays open to accept more clients.
+    clients_.push_back(ClientConnection{clientfd, client_addr, ""});
+    record_event(clientfd, "client_connected", inet_ntoa(client_addr.sin_addr));
+    send_all(clientfd, "WELCOME\n");
+}
+
+bool Server::read_from_client(ClientConnection& client) {
+    char buffer[kReadBufferSize];
+    const ssize_t received = recv(client.sockfd, buffer, sizeof(buffer), 0);
+
+    if (received <= 0) {
+        return false;
+    }
+
+    client.read_buffer.append(buffer, static_cast<size_t>(received));
+
+    // A single recv() can contain part of a command, one full command, or
+    // several commands. Buffering lets us peel off complete lines safely.
+    size_t newline_pos = client.read_buffer.find('\n');
+    while (newline_pos != std::string::npos) {
+        std::string line = client.read_buffer.substr(0, newline_pos);
+        client.read_buffer.erase(0, newline_pos + 1);
+
+        if (!handle_command(client, trim_line(line))) {
+            return false;
+        }
+
+        newline_pos = client.read_buffer.find('\n');
+    }
+
+    return true;
+}
+
+bool Server::handle_command(ClientConnection& client, const std::string& line) {
+    if (line.empty()) {
+        return true;
+    }
+
+    if (line == "PING") {
+        return send_all(client.sockfd, "PONG\n");
+    }
+
+    if (line == "GET_STATE") {
+        record_event(client.sockfd, "state_requested", "");
+        return send_game_state_to_client(client.sockfd);
+    }
+
+    if (line == "BROADCAST_STATE") {
+        // The request itself is also surfaced as an event so higher-level code
+        // can audit or restrict who is allowed to trigger broadcasts later.
+        record_event(client.sockfd, "broadcast_requested", "");
+        broadcast_game_state();
+        return true;
+    }
+
+    if (starts_with(line, "EVENT ")) {
+        record_event(client.sockfd, "event", line.substr(6));
+        return send_all(client.sockfd, "ACK\n");
+    }
+
+    record_event(client.sockfd, "message", line);
+    return send_all(client.sockfd, "ACK\n");
+}
+
+void Server::record_event(const int clientfd,
+                          const std::string& type,
+                          const std::string& payload) {
+    events_.push_back(ServerEvent{clientfd, type, payload});
+}
+
+void Server::disconnect_client(const int clientfd) {
+    const auto it = std::find_if(clients_.begin(),
+                                 clients_.end(),
+                                 [clientfd](const ClientConnection& client) {
+                                     return client.sockfd == clientfd;
+                                 });
+
+    if (it == clients_.end()) {
+        return;
+    }
+
+    record_event(clientfd, "client_disconnected", "");
+    shutdown(it->sockfd, SHUT_RDWR);
+    close(it->sockfd);
+    clients_.erase(it);
+}
+
+std::string Server::serialize_game_state() const {
+    std::ostringstream json;
+
+    // This is a hand-built JSON payload to keep the network layer dependency-
+    // free. If the protocol grows, switching to structured serialization would
+    // make validation and versioning easier.
+    json << "{";
+    json << "\"pot\":" << game_state_.pot << ",";
+    json << "\"phase\":\"" << phase_to_string(game_state_.phase) << "\",";
+    json << "\"numPlayers\":" << game_state_.num_players << ",";
+    json << "\"currentSeat\":" << game_state_.current_seat << ",";
+    json << "\"dealerSeat\":" << game_state_.dealer_seat << ",";
+    json << "\"smallBlindSeat\":" << game_state_.small_blind_seat << ",";
+    json << "\"bigBlindSeat\":" << game_state_.big_blind_seat << ",";
+    json << "\"community\":[";
+
+    for (int i = 0; i < 5; ++i) {
+        if (i > 0) {
+            json << ",";
+        }
+
+        json << "{";
+        json << "\"rank\":" << game_state_.community[i].rank << ",";
+        json << "\"suit\":\"" << suit_to_string(game_state_.community[i].suit) << "\"";
+        json << "}";
+    }
+
+    json << "],";
+    json << "\"players\":[";
+
+    for (int i = 0; i < game_state_.num_players && i < MAX_PLAYERS; ++i) {
+        const Player& player = game_state_.players[i];
+        if (i > 0) {
+            json << ",";
+        }
+
+        const size_t name_len = bounded_strlen(player.name, kMaxNameLen);
+        const std::string player_name(player.name, name_len);
+
+        json << "{";
+        json << "\"seat\":" << player.seat << ",";
+        json << "\"name\":\"" << escape_json(player_name) << "\",";
+        json << "\"points\":" << player.points << ",";
+        json << "\"connected\":" << player.connected << ",";
+        json << "\"folded\":" << player.folded << ",";
+        json << "\"handSize\":" << player.hand_size;
+        json << "}";
+    }
+
+    json << "]";
+    json << "}";
+
+    return json.str();
+}
