@@ -5,6 +5,7 @@
 #include <cstdlib> //for shuffleDeck function
 #include <ctime> // for shuffleDeck function
 
+/*Helper Functions Declarations*/
 void swap (Card *a, Card *b);
 
 DeckManager::DeckManager(GameState &gs): gs(gs){
@@ -13,8 +14,6 @@ DeckManager::DeckManager(GameState &gs): gs(gs){
 /*Build the deck from scratch by filling the gs.deck[] array*/
 void DeckManager::initDeck(GameMode mode){
     int index = 0; // index variable for adding cards into deck array
-    
-    /*If statement to check if it is Anteater mode for suit range*/
 
     /*nested loop: outer iterates suits and inner iterates ranks*/
     for(int s = 0; s < 4; s++){
@@ -37,15 +36,10 @@ void DeckManager::initDeck(GameMode mode){
 
 /*Randomizes deck using shuffling algorithm- Fisher Yates Algorithm*/
 void DeckManager::shuffleDeck(){
-    for(int i = (gs.deck_size - 1); i >= 1; --i){
+    for(int i = (gs.deck_size - 1); i >0; --i){
         int j = (rand() % i) + 1;
         swap(&gs.deck[i], &gs.deck[j]);
     }
-}
-void swap (Card &a, Card &b){
-    int temp = *a;
-    a = &b;
-    &b = temp;
 }
 /*
 void DeckManager::dealHoleCards(){
@@ -58,6 +52,13 @@ void DeckManager::setupDeck(GameMode mode){
 
 }
 */
+
+/*------Helper Functions-----------*/
+void swap (Card *a, Card *b){
+    Card temp = *a;
+    *a = *b;
+    *b = temp;
+}
 
 #ifdef MAIN
 int main(void){
@@ -125,7 +126,7 @@ int main(void){
     //Check that deck size remained the same after shuffle
     assert(gs.deck_size == 52);
     printf("TEST 9 PASSED: Deck remained unchanged after shuffle.\n");
-    return 0;
+
     //Test to see that the card type remained the same and was not corrupted
     int found[52] = {};
     for(int i = 0; i < gs.deck_size; i++){ // loop for the shuffled deck
@@ -136,12 +137,15 @@ int main(void){
             }
         }
     }
-
+    printf("TEST 10: Deck still contains the same set of cards after shuffling.\n");
     //every original card was found once
     for(int i = 0; i < gs.deck_size; i++){
+        if(!(found[i] != 1)){
+            //printf("DEBUG: before[&d] suit = %d, rank = %d, found %d times.\n");
+        }
         assert(found[i] == 1);
     }
-    printf("TEST 10 PASSED: Deck still contains the same set of cards after shuffling.\n");
+    printf("TEST 12 PASSED: Every original card was found once.\n");
     
     //No duplicates test
     for(int i = 0; i < gs.deck_size; i++){
@@ -149,7 +153,7 @@ int main(void){
             assert(!(gs.deck[i].suit == gs.deck[j].suit && gs.deck[i].rank == gs.deck[j].rank));
         }
     }
-    printf("TEST 11 PASSED: No duplicate cards after shuffling.");
+    printf("TEST 13 PASSED: No duplicate cards after shuffling.\n");
 
     //Test that the deck order is different from the pre-shuffle order
     int same = 0;
@@ -159,7 +163,10 @@ int main(void){
         }
     }
     assert(gs.deck_size != same);
-    printf("TEST 12 PASSED: Deck order is different from pre-shuffled deck.");
+    printf("TEST 14 PASSED: Deck order is different from pre-shuffled deck.\n");
+    printf("test_shuffleDeck: ALL PASSED. \n");
+
+    return 0;
 }
 
 #endif
