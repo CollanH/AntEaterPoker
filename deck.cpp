@@ -129,11 +129,15 @@ for(int c = 0; c < numCards; c++){
             break;
     }
 }
-/*
-void DeckManager::setupDeck(GameMode mode){
 
+//master wrapper function
+void DeckManager::setupDeck(GameMode mode){
+    gs.game_mode = mode;
+    initDeck(mode);
+    shuffleDeck();
+    gs.phase = PREFLOP;
 }
-*/
+
 
 /*------Helper Functions-----------*/
 void swap (Card *a, Card *b){
@@ -510,6 +514,85 @@ int main(void){
 
     printf("test_dealCommunityCards: ALL PASSED\n");
 
+    /*-----------setup deck test---------------*/
+
+    // setup: 4 active players
+    gs.num_players = 4;
+    for(int p = 0; p < gs.num_players; p++){
+        gs.players[p].connected = 1;
+        gs.players[p].folded = 0;
+    }
+
+    // -----------------------------------------------
+    // TEST 34: game_mode is set correctly
+    // -----------------------------------------------
+    deck.setupDeck(TEXASHOLDEM);
+    assert(gs.game_mode == TEXASHOLDEM);
+    printf("TEST 34 PASSED: game_mode set correctly.\n");
+
+    // -----------------------------------------------
+    // TEST 35: deck size is correct after setupDeck
+    // -----------------------------------------------
+    deck.setupDeck(TEXASHOLDEM);
+    assert(gs.deck_size == 52);
+    printf("TEST 35 PASSED: deck size is 52 for TEXASHOLDEM.\n");
+
+    // -----------------------------------------------
+    // TEST 36: deck is shuffled (not in sorted order)
+    // -----------------------------------------------
+    // init without shuffle to get sorted order
+    GameState sorted_gs = {};
+    DeckManager sorted_deck(sorted_gs);
+    sorted_deck.initDeck(TEXASHOLDEM);
+
+    deck.setupDeck(TEXASHOLDEM);
+    for(int i = 0; i < gs.deck_size; i++){
+        if(gs.deck[i].suit == sorted_gs.deck[i].suit &&
+           gs.deck[i].rank == sorted_gs.deck[i].rank){
+            same++;
+        }
+    }
+    assert(same != gs.deck_size);
+    printf("TEST 36 PASSED: deck is shuffled.\n");
+
+    // -----------------------------------------------
+    // TEST 37: phase is set to PREFLOP
+    // -----------------------------------------------
+    deck.setupDeck(TEXASHOLDEM);
+    assert(gs.phase == PREFLOP);
+    printf("TEST 37 PASSED: phase set to PREFLOP.\n");
+
+    // -----------------------------------------------
+    // TEST 38: ANTEATER_MODE deck size is 67
+    // -----------------------------------------------
+    deck.setupDeck(ANTEATER_MODE);
+    assert(gs.deck_size == 67);
+    assert(gs.game_mode == ANTEATER_MODE);
+    printf("TEST 38 PASSED: ANTEATER_MODE deck size is 67.\n");
+
+    // -----------------------------------------------
+    // TEST 39: calling setupDeck twice resets cleanly
+    // -----------------------------------------------
+    deck.setupDeck(TEXASHOLDEM);
+    deck.setupDeck(TEXASHOLDEM);
+    assert(gs.deck_size == 52);
+    assert(gs.phase == PREFLOP);
+    printf("TEST 39 PASSED: setupDeck resets cleanly on second call.\n");
+
+    // -----------------------------------------------
+    // TEST 40: full round works after setupDeck
+    // -----------------------------------------------
+    deck.setupDeck(TEXASHOLDEM);
+    deck.dealHoleCards();
+    gs.phase = FLOP;
+    deck.dealCommunityCards(3);
+    deck.dealCommunityCards(1);
+    deck.dealCommunityCards(1);
+    assert(gs.deck_size == 52 - (gs.num_players * 2) - 5);
+    assert(gs.phase == SHOWDOWN);
+    printf("TEST 40 PASSED: full round completed successfully.\n");
+
+    printf("test_setupDeck: ALL PASSED\n");
     return 0;
 }
 
