@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <netdb.h>
 #include <sstream>
 
 namespace {
@@ -130,31 +131,41 @@ size_t bounded_strlen(const char* value, const size_t max_len) {
 } // namespace
 
 bool Client::init(const int port, const char* servaddr) {
-	sockfd = socket(AF_INET, SOCK_STREAM, 0);
-	if (sockfd < 0) {
-		std::cerr << "socket failed\n";
-		return false;
-	}
+    char portstr[16];
+    struct addrinfo hints{};
+    struct addrinfo *res = nullptr;
+    int err;
 
-	sockaddr_in addr{};
-	addr.sin_family = AF_INET;
-	addr.sin_port = htons(port);
+    snprintf(portstr, sizeof(portstr), "%d", port);
+    hints.ai_family   = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
 
-	if (inet_pton(AF_INET, servaddr, &addr.sin_addr) != 1) {
-		std::cerr << "bad server IP\n";
-		close(sockfd);
-		sockfd = -1;
-		return false;
-	}
+    err = getaddrinfo(servaddr, portstr, &hints, &res);
+    if (err != 0 || res == nullptr)
+    {
+        std::cerr << "bad server address: " << servaddr << "\n";
+        return false;
+    }
 
-	if (connect(sockfd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
-		std::cerr << "connect failed: " << errno << "\n";
-		close(sockfd);
-		sockfd = -1;
-		return false;
-	}
+    sockfd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (sockfd < 0)
+    {
+        std::cerr << "socket failed\n";
+        freeaddrinfo(res);
+        return false;
+    }
 
-	return true;
+    if (connect(sockfd, res->ai_addr, res->ai_addrlen) < 0)
+    {
+        std::cerr << "connect failed: " << errno << "\n";
+        close(sockfd);
+        sockfd = -1;
+        freeaddrinfo(res);
+        return false;
+    }
+
+    freeaddrinfo(res);
+    return true;
 }
 
 // The client protocol is line-based, so every outbound command gets '\n'.
