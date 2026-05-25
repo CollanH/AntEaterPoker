@@ -60,7 +60,7 @@ int main(int argc, char **argv)
     ServerUI ui;
     int port;
 
-    port = (argc > 1) ? atoi(argv[1]) : 8080;
+    port = (argc > 1) ? atoi(argv[1]) : 10170;
 
     memset(&gs, 0, sizeof(gs));
     memset(&ui, 0, sizeof(ui));

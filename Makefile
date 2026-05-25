@@ -17,13 +17,15 @@ $(BINDIR)/poker_client: $(SRCDIR)/poker_client.cpp $(SRCDIR)/network.cpp \
 test:
 	$(CXX) -std=c++17 -Wall -o $(BINDIR)/test_game $(SRCDIR)/test_game.cpp $(SRCDIR)/game.cpp $(SRCDIR)/deck.cpp
 	./$(BINDIR)/test_game
+	$(CXX) -std=c++17 -Wall -pthread -o $(BINDIR)/poker_comm $(SRCDIR)/poker_comm.cpp $(SRCDIR)/network.cpp
+	./$(BINDIR)/poker_comm
 
 test-gui:
 	@echo "GUI smoke test: launching server for 2 seconds"
 	timeout 2 ./$(BINDIR)/poker_server || true
 
 clean:
-	rm -f $(BINDIR)/poker_server $(BINDIR)/poker_client $(BINDIR)/test_game
+	rm -f $(BINDIR)/poker_server $(BINDIR)/poker_client $(BINDIR)/test_game $(BINDIR)/poker_comm
 
 tar:
 	rm -rf /tmp/AnteaterPoker
