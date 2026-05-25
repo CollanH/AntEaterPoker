@@ -28,26 +28,26 @@ clean:
 	rm -f $(BINDIR)/poker_server $(BINDIR)/poker_client $(BINDIR)/test_game $(BINDIR)/poker_comm
 
 tar:
-	rm -rf /tmp/poker
-	mkdir -p /tmp/poker/src /tmp/poker/bin /tmp/poker/doc
-	cp README COPYRIGHT INSTALL /tmp/poker/
-	cp *.cpp *.hpp *.h /tmp/poker/src/
-	cp Makefile /tmp/poker/src/
-	cp doc/Poker_UserManual.pdf doc/Poker_SoftwareSpec.pdf /tmp/poker/doc/
-	printf 'SRCDIR = src\ninclude src/Makefile\n' > /tmp/poker/Makefile
+	rm -rf $(HOME)/tmp_poker_pkg
+	mkdir -p $(HOME)/tmp_poker_pkg/src $(HOME)/tmp_poker_pkg/bin $(HOME)/tmp_poker_pkg/doc
+	cp README COPYRIGHT INSTALL $(HOME)/tmp_poker_pkg/
+	cp *.cpp *.hpp *.h $(HOME)/tmp_poker_pkg/src/
+	cp Makefile $(HOME)/tmp_poker_pkg/src/
+	cp doc/Poker_UserManual.pdf doc/Poker_SoftwareSpec.pdf $(HOME)/tmp_poker_pkg/doc/
+	printf 'SRCDIR = src\ninclude src/Makefile\n' > $(HOME)/tmp_poker_pkg/Makefile
 	tar czf ../Poker_Alpha_src.tar.gz -C /tmp poker/
-	rm -rf /tmp/poker
+	rm -rf $(HOME)/tmp_poker_pkg
 	@echo "Created: ../Poker_Alpha_src.tar.gz"
 	@echo "Unpacks into: poker/"
 
 tar-bin:
-	rm -rf /tmp/poker
-	mkdir -p /tmp/poker/bin /tmp/poker/doc
-	cp README COPYRIGHT INSTALL /tmp/poker/
-	cp $(BINDIR)/poker_server /tmp/poker/bin/poker_server
-	cp $(BINDIR)/poker_client /tmp/poker/bin/poker_client
-	cp doc/Poker_UserManual.pdf /tmp/poker/doc/
+	rm -rf $(HOME)/tmp_poker_pkg
+	mkdir -p $(HOME)/tmp_poker_pkg/bin $(HOME)/tmp_poker_pkg/doc
+	cp README COPYRIGHT INSTALL $(HOME)/tmp_poker_pkg/
+	cp $(BINDIR)/poker_server $(HOME)/tmp_poker_pkg/bin/poker_server
+	cp $(BINDIR)/poker_client $(HOME)/tmp_poker_pkg/bin/poker_client
+	cp doc/Poker_UserManual.pdf $(HOME)/tmp_poker_pkg/doc/
 	tar czf ../Poker_Alpha.tar.gz -C /tmp poker/
-	rm -rf /tmp/poker
+	rm -rf $(HOME)/tmp_poker_pkg
 	@echo "Created: ../Poker_Alpha.tar.gz"
 	@echo "Unpacks into: poker/"
