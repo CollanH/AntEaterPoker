@@ -1,5 +1,5 @@
-#ifndef POKER_TYPES_H
-#define POKER_TYPES_H
+#ifndef POKER_TYPES_HPP
+#define POKER_TYPES_HPP
 
 #include <ctime>
 
@@ -66,4 +66,9 @@ struct Message {
     char payload[256];
 };
 
-#endif // POKER_TYPES_H
+struct Hand {
+    Card cards[7];
+    int  size;
+};
+
+#endif // POKER_TYPES_HPP
