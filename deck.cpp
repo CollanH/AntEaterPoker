@@ -85,7 +85,49 @@ void DeckManager::dealHoleCards(){
 }
 //deals flop/turn/river
 void DeckManager::dealCommunityCards(int numCards){
+if(gs.game_mode == SEVENSTUD){
+    return;
+}
+if(gs.phase == PREFLOP || gs.phase == SHOWDOWN){
+    return;
+}
+int index;
+switch(gs.phase){
+    case FLOP:
+        index = 0;
+        break;
+    case TURN:
+        index = 3;
+        break;
+    case RIVER:
+        index = 4;
+        break;
+    default:
+        return;
+}
 
+//guard against overflow
+if(gs.deck_size == 0) return;
+if(index + numCards > 5) return;
+
+for(int c = 0; c < numCards; c++){
+    gs.community[index + c] = gs.deck[gs.deck_size - 1];
+    gs.deck_size--;
+}
+// advance phase
+    switch(gs.phase){
+        case FLOP:
+            gs.phase = TURN;
+            break;
+        case TURN:
+            gs.phase = RIVER;
+            break;
+        case RIVER:
+            gs.phase = SHOWDOWN;
+            break;
+        default:
+            break;
+    }
 }
 /*
 void DeckManager::setupDeck(GameMode mode){
@@ -325,6 +367,148 @@ int main(void){
     }
 
     printf("test_dealHoleCards: ALL PASSED\n");
+
+    /*------------Community Cards Testing-------------*/
+
+    // setup: 4 active players in TEXASHOLDEM
+    gs.num_players = 4;
+    gs.game_mode = TEXASHOLDEM;
+    for(int p = 0; p < gs.num_players; p++){
+        gs.players[p].connected = 1;
+        gs.players[p].folded = 0;
+    }
+
+    // -----------------------------------------------
+    // TEST 23: FLOP deals exactly 3 community cards
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    deck.dealHoleCards();
+    gs.phase = FLOP;
+    deck.dealCommunityCards(3);
+    int count = 0;
+    for(int i = 0; i < 5; i++){
+        if(gs.community[i].rank != 0) count++;
+    }
+    assert(count == 3);
+    printf("TEST 23 PASSED: FLOP dealt 3 community cards.\n");
+
+    // -----------------------------------------------
+    // TEST 24: TURN deals exactly 1 community card
+    // -----------------------------------------------
+    deck.dealCommunityCards(1);
+    count = 0;
+    for(int i = 0; i < 5; i++){
+        if(gs.community[i].rank != 0) count++;
+    }
+    assert(count == 4);
+    printf("TEST 24 PASSED: TURN dealt 1 community card.\n");
+
+    // -----------------------------------------------
+    // TEST 25: RIVER deals exactly 1 community card
+    // -----------------------------------------------
+    deck.dealCommunityCards(1);
+    count = 0;
+    for(int i = 0; i < 5; i++){
+        if(gs.community[i].rank != 0) count++;
+    }
+    assert(count == 5);
+    printf("TEST 25 PASSED: RIVER dealt 1 community card.\n");
+
+    // -----------------------------------------------
+    // TEST 26: Phase advances correctly FLOP->TURN->RIVER->SHOWDOWN
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    deck.dealHoleCards();
+    gs.phase = FLOP;
+    deck.dealCommunityCards(3);
+    assert(gs.phase == TURN);
+    deck.dealCommunityCards(1);
+    assert(gs.phase == RIVER);
+    deck.dealCommunityCards(1);
+    assert(gs.phase == SHOWDOWN);
+    printf("TEST 26 PASSED: Phase advances correctly.\n");
+
+    // -----------------------------------------------
+    // TEST 27: Community cards not in deck after dealing
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    deck.dealHoleCards();
+    gs.phase = FLOP;
+    deck.dealCommunityCards(3);
+    for(int i = 0; i < 3; i++){
+        for(int d = 0; d < gs.deck_size; d++){
+            assert(!(gs.community[i].suit == gs.deck[d].suit &&
+                     gs.community[i].rank == gs.deck[d].rank));
+        }
+    }
+    printf("TEST 28 PASSED: Community cards removed from deck.\n");
+
+    // -----------------------------------------------
+    // TEST 29: Community cards not in any player hand
+    // -----------------------------------------------
+    for(int i = 0; i < 3; i++){
+        for(int p = 0; p < gs.num_players; p++){
+            for(int c = 0; c < gs.players[p].hand_size; c++){
+                assert(!(gs.community[i].suit == gs.players[p].hand[c].suit &&
+                         gs.community[i].rank == gs.players[p].hand[c].rank));
+            }
+        }
+    }
+    printf("TEST 29 PASSED: Community cards not in any player hand.\n");
+
+    // -----------------------------------------------
+    // TEST 30: Deck size decreased correctly after full board
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    deck.dealHoleCards();
+    int after_hole = gs.deck_size;
+    gs.phase = FLOP;
+    deck.dealCommunityCards(3);
+    deck.dealCommunityCards(1);
+    deck.dealCommunityCards(1);
+    assert(gs.deck_size == after_hole - 5);
+    printf("TEST 30 PASSED: Deck size decreased correctly after full board.\n");
+
+    // -----------------------------------------------
+    // TEST 31: PREFLOP phase returns early, no cards dealt
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    gs.phase = PREFLOP;
+    int size_before = gs.deck_size;
+    deck.dealCommunityCards(3);
+    assert(gs.deck_size == size_before);
+    printf("TEST 31 PASSED: PREFLOP phase dealt no community cards.\n");
+
+    // -----------------------------------------------
+    // TEST 32: SHOWDOWN phase returns early, no cards dealt
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    gs.phase = SHOWDOWN;
+    size_before = gs.deck_size;
+    deck.dealCommunityCards(3);
+    assert(gs.deck_size == size_before);
+    printf("TEST 32 PASSED: SHOWDOWN phase dealt no community cards.\n");
+
+    // -----------------------------------------------
+    // TEST 33: SEVENSTUD returns early, no community cards dealt
+    // -----------------------------------------------
+    deck.initDeck(SEVENSTUD);
+    deck.shuffleDeck();
+    gs.game_mode = SEVENSTUD;
+    gs.phase = FLOP;
+    size_before = gs.deck_size;
+    deck.dealCommunityCards(3);
+    assert(gs.deck_size == size_before);
+    gs.game_mode = TEXASHOLDEM; // reset
+    printf("TEST 33 PASSED: SEVENSTUD dealt no community cards.\n");
+
+    printf("test_dealCommunityCards: ALL PASSED\n");
 
     return 0;
 }
