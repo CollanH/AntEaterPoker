@@ -3,6 +3,7 @@ CXXFLAGS = -std=c++17 -Wall -Wno-deprecated-declarations -Wno-parentheses $(shel
 LIBS     = $(shell pkg-config --libs gtk+-3.0)
 BINDIR   = bin
 SRCDIR   ?= .
+PKGDIR   = $(HOME)/tmp_poker_build/poker
 
 all: $(BINDIR)/poker_server $(BINDIR)/poker_client
 
@@ -28,26 +29,26 @@ clean:
 	rm -f $(BINDIR)/poker_server $(BINDIR)/poker_client $(BINDIR)/test_game $(BINDIR)/poker_comm
 
 tar:
-	rm -rf $(HOME)/tmp_poker_pkg
-	mkdir -p $(HOME)/tmp_poker_pkg/src $(HOME)/tmp_poker_pkg/bin $(HOME)/tmp_poker_pkg/doc
-	cp README COPYRIGHT INSTALL $(HOME)/tmp_poker_pkg/
-	cp *.cpp *.hpp *.h $(HOME)/tmp_poker_pkg/src/
-	cp Makefile $(HOME)/tmp_poker_pkg/src/
-	cp doc/Poker_UserManual.pdf doc/Poker_SoftwareSpec.pdf $(HOME)/tmp_poker_pkg/doc/
-	printf 'SRCDIR = src\ninclude src/Makefile\n' > $(HOME)/tmp_poker_pkg/Makefile
-	tar czf ../Poker_Alpha_src.tar.gz -C /tmp poker/
-	rm -rf $(HOME)/tmp_poker_pkg
+	rm -rf $(HOME)/tmp_poker_build
+	mkdir -p $(PKGDIR)/src $(PKGDIR)/bin $(PKGDIR)/doc
+	cp README COPYRIGHT INSTALL $(PKGDIR)/
+	cp *.cpp *.hpp *.h $(PKGDIR)/src/
+	cp Makefile $(PKGDIR)/src/
+	cp doc/Poker_UserManual.pdf doc/Poker_SoftwareSpec.pdf $(PKGDIR)/doc/
+	printf 'SRCDIR = src\ninclude src/Makefile\n' > $(PKGDIR)/Makefile
+	tar czf ../Poker_Alpha_src.tar.gz -C $(HOME)/tmp_poker_build poker/
+	rm -rf $(HOME)/tmp_poker_build
 	@echo "Created: ../Poker_Alpha_src.tar.gz"
 	@echo "Unpacks into: poker/"
 
 tar-bin:
-	rm -rf $(HOME)/tmp_poker_pkg
-	mkdir -p $(HOME)/tmp_poker_pkg/bin $(HOME)/tmp_poker_pkg/doc
-	cp README COPYRIGHT INSTALL $(HOME)/tmp_poker_pkg/
-	cp $(BINDIR)/poker_server $(HOME)/tmp_poker_pkg/bin/poker_server
-	cp $(BINDIR)/poker_client $(HOME)/tmp_poker_pkg/bin/poker_client
-	cp doc/Poker_UserManual.pdf $(HOME)/tmp_poker_pkg/doc/
-	tar czf ../Poker_Alpha.tar.gz -C /tmp poker/
-	rm -rf $(HOME)/tmp_poker_pkg
+	rm -rf $(HOME)/tmp_poker_build
+	mkdir -p $(PKGDIR)/bin $(PKGDIR)/doc
+	cp README COPYRIGHT INSTALL $(PKGDIR)/
+	cp $(BINDIR)/poker_server $(PKGDIR)/bin/poker_server
+	cp $(BINDIR)/poker_client $(PKGDIR)/bin/poker_client
+	cp doc/Poker_UserManual.pdf $(PKGDIR)/doc/
+	tar czf ../Poker_Alpha.tar.gz -C $(HOME)/tmp_poker_build poker/
+	rm -rf $(HOME)/tmp_poker_build
 	@echo "Created: ../Poker_Alpha.tar.gz"
 	@echo "Unpacks into: poker/"
