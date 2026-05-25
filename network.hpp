@@ -4,7 +4,7 @@
 
 #ifndef NETWORK_H
 #define NETWORK_H
-#include "poker_types.h"
+#include "poker_types.hpp"
 
 #include <deque>
 #include <netinet/in.h>

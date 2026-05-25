@@ -2,7 +2,7 @@
 #define GUI_SERVER_HPP
 
 #include <gtk/gtk.h>
-#include "poker_types.h"
+#include "poker_types.hpp"
 
 // holds all the widgets for the server control room
 struct ServerUI {

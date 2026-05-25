@@ -1,7 +1,8 @@
 #ifndef GAME_H
 #define GAME_H
 
-#include "poker_types.h"
+#include "poker_types.hpp"
+#include "deck.hpp"
 
 // Higher value beats lower
 typedef enum {
@@ -55,18 +56,18 @@ typedef struct HandScore {
 } HandScore;
 
 //evaluates exactly 5 cards - exposed for unit testing
-HandScore EvalFive(Card cards[5], GameMode mode);
+HandScore eval_five(Card cards[5], GameMode mode);
 
 //finds best 5-card HandScore from n cards (n >= 5) - exposed for unit testing
-HandScore BestHand(Card *cards, int n, GameMode mode);
+HandScore best_hand(Card *cards, int n, GameMode mode);
 
 //deals hole cards to all connected, non-folded players; count depends on gs->game_mode
-void DealCards(GameState *gs);
+void deal_cards(GameState *gs);
 
 //compares all non-folded players' hands, awards pot to winner, returns winning seat or -1
-int DetermineWinner(GameState *gs);
+int determine_winner(GameState *gs);
 
 //advances gs->current_seat to next connected, non-folded player and resets gs->turn_start_time
-void NextTurn(GameState *gs);
+void next_turn(GameState *gs);
 
 #endif // GAME_H

@@ -117,7 +117,7 @@ std::string phase_to_string(const Phase phase) {
     }
 }
 
-// Safely reads fixed-size C strings from poker_types.h without requiring
+// Safely reads fixed-size C strings from poker_types.hpp without requiring
 // the buffer to be explicitly null-terminated.
 size_t bounded_strlen(const char* value, const size_t max_len) {
     size_t len = 0;

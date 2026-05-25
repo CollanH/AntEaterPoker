@@ -10,7 +10,7 @@ static int eff(int rank)
     return rank == 1 ? 14 : rank;
 }
 
-HandScore EvalFive(Card cards[5], GameMode mode)
+HandScore eval_five(Card cards[5], GameMode mode)
 {
     HandScore score = {};
     Card hand[5];
@@ -234,7 +234,7 @@ HandScore EvalFive(Card cards[5], GameMode mode)
     return score;
 }
 
-HandScore BestHand(Card *cards, int n, GameMode mode)
+HandScore best_hand(Card *cards, int n, GameMode mode)
 {
     HandScore best = {};
     HandScore s;
@@ -259,7 +259,7 @@ HandScore BestHand(Card *cards, int n, GameMode mode)
                     {
                         five[0] = cards[a]; five[1] = cards[b]; five[2] = cards[c];
                         five[3] = cards[d]; five[4] = cards[e];
-                        s = EvalFive(five, mode);
+                        s = eval_five(five, mode);
                         if (first || s > best)
                         {
                             best = s; first = false;
@@ -273,7 +273,7 @@ HandScore BestHand(Card *cards, int n, GameMode mode)
     return best;
 }
 
-void DealCards(GameState *gs)
+void deal_cards(GameState *gs)
 {
     int perPlayer;
     int round;
@@ -304,7 +304,7 @@ void DealCards(GameState *gs)
     }
 }
 
-int DetermineWinner(GameState *gs)
+int determine_winner(GameState *gs)
 {
     int winner;
     HandScore best = {};
@@ -336,7 +336,7 @@ int DetermineWinner(GameState *gs)
 
         if (gs->game_mode == SEVENSTUD)
         {
-            s = BestHand(p.hand, p.hand_size, gs->game_mode);
+            s = best_hand(p.hand, p.hand_size, gs->game_mode);
         }
         else if (gs->game_mode == OMAHA)
         {
@@ -356,7 +356,7 @@ int DetermineWinner(GameState *gs)
                                 five[0] = p.hand[h1];          five[1] = p.hand[h2];
                                 five[2] = gs->community[c1];   five[3] = gs->community[c2];
                                 five[4] = gs->community[c3];
-                                os = EvalFive(five, gs->game_mode);
+                                os = eval_five(five, gs->game_mode);
                                 if (omahaFirst || os > omahaBest)
                                 {
                                     omahaBest = os; omahaFirst = false;
@@ -380,7 +380,7 @@ int DetermineWinner(GameState *gs)
             {
                 pool[poolSize++] = gs->community[i];
             }
-            s = BestHand(pool, poolSize, gs->game_mode);
+            s = best_hand(pool, poolSize, gs->game_mode);
         }
 
         if (first || s > best)
@@ -398,7 +398,7 @@ int DetermineWinner(GameState *gs)
     return winner;
 }
 
-void NextTurn(GameState *gs)
+void next_turn(GameState *gs)
 {
     int seat;
     int i;

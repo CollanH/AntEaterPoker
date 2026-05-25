@@ -1,0 +1,5 @@
+/Users/coran/Desktop/AntEaterPoker/poker/build/CMakeFiles/poker.dir
+/Users/coran/Desktop/AntEaterPoker/poker/build/CMakeFiles/test_game.dir
+/Users/coran/Desktop/AntEaterPoker/poker/build/CMakeFiles/test.dir
+/Users/coran/Desktop/AntEaterPoker/poker/build/CMakeFiles/edit_cache.dir
+/Users/coran/Desktop/AntEaterPoker/poker/build/CMakeFiles/rebuild_cache.dir
