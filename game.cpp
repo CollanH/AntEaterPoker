@@ -1,5 +1,6 @@
 #include "game.h"
 #include <algorithm>
+#include <functional>
 #include <cstring>
 #include <vector>
 #include <ctime>
