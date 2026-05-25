@@ -4,66 +4,69 @@
 #include <cstdlib>
 #include <cstring>
 
-static Server server(MAX_PLAYERS);
+static Server  server(MAX_PLAYERS);
+static ServerUI *g_ui = nullptr;
+static GameState g_gs;
 
 int server_init(int port)
 {
-    GameState gs;
-
-    memset(&gs, 0, sizeof(gs));
-    gs.phase = PREFLOP;
-    server.update_game_state(gs);
+    memset(&g_gs, 0, sizeof(g_gs));
+    g_gs.phase = PREFLOP;
+    server.update_game_state(g_gs);
 
     return server.init(port) ? 0 : -1;
 }
 
-//main loop: poll network, drain events, broadcast updated state
-void server_run(GameState *gs)
+// Called by GTK every 100 ms — polls network and redraws server window
+static gboolean poll_tick(gpointer data)
 {
     std::vector<ServerEvent> events;
     int i;
+    bool changed;
 
-    while (true)
+    (void)data;
+    changed = false;
+
+    server.poll_once(0);
+    events = server.drain_events();
+
+    for (i = 0; i < (int)events.size(); i++)
     {
-        server.poll_once(100);
-        events = server.drain_events();
-
-        for (i = 0; i < (int)events.size(); i++)
+        if (events[i].type == "client_connected")
         {
-            if (events[i].type == "client_connected")
-            {
-                gs->num_players = (int)server.client_count();
-                server.update_game_state(*gs);
-            }
-            else if (events[i].type == "client_disconnected")
-            {
-                gs->num_players = (int)server.client_count();
-                server.update_game_state(*gs);
-            }
-            else if (events[i].type == "event")
-            {
-                // ACTION events from clients arrive as "fold", "check", "bet:N"
-                // game logic hooks go here in beta
-            }
+            g_gs.num_players = (int)server.client_count();
+            g_gs.players[g_gs.num_players - 1].connected = 1;
+            g_gs.players[g_gs.num_players - 1].seat      = g_gs.num_players - 1;
+            server.update_game_state(g_gs);
+            changed = true;
+        }
+        else if (events[i].type == "client_disconnected")
+        {
+            g_gs.num_players = (int)server.client_count();
+            server.update_game_state(g_gs);
+            changed = true;
         }
     }
+
+    if (changed && g_ui != nullptr)
+    {
+        guiServerUpdate(g_ui, &g_gs);
+    }
+
+    return G_SOURCE_CONTINUE;
 }
 
 void server_shutdown(GameState *gs)
 {
+    (void)gs;
     server.stop();
 }
 
 int main(int argc, char **argv)
 {
-    GameState gs;
-    ServerUI ui;
     int port;
 
     port = (argc > 1) ? atoi(argv[1]) : 10170;
-
-    memset(&gs, 0, sizeof(gs));
-    memset(&ui, 0, sizeof(ui));
 
     if (server_init(port) != 0)
     {
@@ -72,9 +75,18 @@ int main(int argc, char **argv)
     }
 
     fprintf(stderr, "Anteater Poker server listening on port %d\n", port);
-    guiServerInit(argc, argv, &ui);
-    guiServerUpdate(&ui, &gs);
+
+    g_ui = new ServerUI();
+    memset(g_ui, 0, sizeof(ServerUI));
+
+    guiServerInit(argc, argv, g_ui);
+    guiServerUpdate(g_ui, &g_gs);
+
+    g_timeout_add(100, poll_tick, nullptr);
+
     gtk_main();
-    server_shutdown(&gs);
+
+    server_shutdown(&g_gs);
+    delete g_ui;
     return 0;
 }

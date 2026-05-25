@@ -1,0 +1,51 @@
+INSTALL - Anteater Poker
+
+=== User Package (Poker_Alpha.tar.gz) ===
+
+No installation required. A pre-compiled Linux binary is included.
+
+1. Unpack:
+     gtar xvzf Poker_Alpha.tar.gz
+
+2. Run server (e.g. on crystalcove):
+     cd AnteaterPoker
+     ./bin/poker_server 10170
+
+3. Run client (on each player's machine):
+     ./bin/poker_client crystalcove.eecs.uci.edu 10170
+
+Note: If running over SSH, X11 forwarding is required to display the GUI:
+  Connect with: ssh -X username@crystalcove.eecs.uci.edu
+  On macOS clients, XQuartz must be installed: https://www.xquartz.org
+
+
+=== Source Package (Poker_Alpha.src.tar.gz) ===
+
+Requirements:
+  Linux (tested on UCI EECS servers: Bondi, Laguna, Crystalcove, Zuma, Balboa, Doheny)
+  GCC 9.0 or later
+  GNU Make
+  GTK3 (pre-installed on UCI EECS servers)
+  X11 display
+
+1. Unpack:
+     gtar xvzf Poker_Alpha.src.tar.gz
+
+2. Build:
+     cd AnteaterPoker
+     make
+
+3. Run server (e.g. on crystalcove):
+     ./bin/poker_server 10170
+
+4. Run client (on each player's machine):
+     ./bin/poker_client crystalcove.eecs.uci.edu 10170
+
+To run tests:
+  make test
+
+To clean build files:
+  make clean
+
+To uninstall, delete the directory:
+  rm -rf AnteaterPoker/

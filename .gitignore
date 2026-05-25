@@ -1,0 +1,8 @@
+bin/poker_server
+bin/poker_client
+bin/poker_comm
+bin/test_game
+build/
+test_game
+*.o
+*.a
