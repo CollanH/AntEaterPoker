@@ -8,7 +8,7 @@ No installation required. A pre-compiled Linux binary is included.
      gtar xvzf Poker_Alpha.tar.gz
 
 2. Run server (e.g. on crystalcove):
-     cd AnteaterPoker
+     cd poker
      bin/poker_server 10170
 
 3. Run client (on each player's machine):
@@ -32,7 +32,7 @@ Requirements:
      gtar xvzf Poker_Alpha.src.tar.gz
 
 2. Build:
-     cd AnteaterPoker
+     cd poker
      make
 
 3. Run server (e.g. on crystalcove):
@@ -48,4 +48,4 @@ To clean build files:
   make clean
 
 To uninstall, delete the directory:
-  rm -rf AnteaterPoker/
+  rm -rf poker/
