@@ -41,13 +41,53 @@ void DeckManager::shuffleDeck(){
         swap(&gs.deck[i], &gs.deck[j]);
     }
 }
-/*
-void DeckManager::dealHoleCards(){
 
+/*Gives each player their starting cards*/
+void DeckManager::dealHoleCards(){
+    //reset all players hands -- set hand_size to zero
+    for(int i = 0; i < gs.num_players; i++){
+        gs.players[i].hand_size = 0;
+    }
+    //Determine numCards depending on gamemode
+    int numCards;
+    switch(gs.game_mode){
+        case TEXASHOLDEM:
+            numCards = 2;
+            break;
+        case ANTEATER_MODE:
+            numCards = 2;
+            break;
+        case OMAHA:
+            numCards = 4;
+            break;
+        case SEVENSTUD:
+            numCards = 3;
+            break;
+        default:
+            numCards = 2;
+            break;
+    }
+    //Deal Cards to each active player
+    for(int c = 0; c < numCards; c++){
+        for(int p = 0; p < gs.num_players; p++){
+            //skip player that folded or has disconnected
+            if(gs.players[p].folded == 1 || gs.players[p].connected == 0){
+                continue;
+            }
+            //assign top card of deck to player's hand
+            gs.players[p].hand[c] = gs.deck[gs.deck_size - 1];
+            //increment player's hand size
+            gs.players[p].hand_size++;
+            //decrement deck size
+            gs.deck_size--;
+        }
+    }
 }
+//deals flop/turn/river
 void DeckManager::dealCommunityCards(int numCards){
 
 }
+/*
 void DeckManager::setupDeck(GameMode mode){
 
 }
@@ -165,6 +205,126 @@ int main(void){
     assert(gs.deck_size != same);
     printf("TEST 14 PASSED: Deck order is different from pre-shuffled deck.\n");
     printf("test_shuffleDeck: ALL PASSED. \n");
+
+    /*----------Hole Cards Testing -------------------*/
+    // setup helper: 4 active players in TEXASHOLDEM
+    gs.num_players = 4;
+    gs.game_mode = TEXASHOLDEM;
+    for(int p = 0; p < gs.num_players; p++){
+        gs.players[p].connected = 1;
+        gs.players[p].folded = 0;
+    }
+
+    // -----------------------------------------------
+    // TEST 15: Each player receives 2 hole cards (TEXASHOLDEM)
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    deck.dealHoleCards();
+    for(int p = 0; p < gs.num_players; p++){
+        assert(gs.players[p].hand_size == 2);
+    }
+    printf("TEST 15 PASSED: Each player received 2 hole cards.\n");
+
+    // -----------------------------------------------
+    // TEST 16: Deck size decreased correctly
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    int before_size = gs.deck_size;
+    deck.dealHoleCards();
+    assert(gs.deck_size == before_size - (2 * gs.num_players));
+    printf("TEST 16 PASSED: Deck size decreased correctly.\n");
+
+    // -----------------------------------------------
+    // TEST 17: No card dealt to two different players
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    deck.dealHoleCards();
+    for(int i = 0; i < gs.num_players; i++){
+        for(int ci = 0; ci < gs.players[i].hand_size; ci++){
+            for(int j = 0; j < gs.num_players; j++){
+                if(i == j) continue;
+                for(int cj = 0; cj < gs.players[j].hand_size; cj++){
+                    assert(!(gs.players[i].hand[ci].suit == gs.players[j].hand[cj].suit &&
+                             gs.players[i].hand[ci].rank == gs.players[j].hand[cj].rank));
+                }
+            }
+        }
+    }
+    printf("TEST 17 PASSED: No card dealt to two different players.\n");
+
+    // -----------------------------------------------
+    // TEST 18: Dealt cards are no longer in the deck
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    deck.dealHoleCards();
+    for(int p = 0; p < gs.num_players; p++){
+        for(int c = 0; c < gs.players[p].hand_size; c++){
+            for(int d = 0; d < gs.deck_size; d++){
+                assert(!(gs.players[p].hand[c].suit == gs.deck[d].suit &&
+                         gs.players[p].hand[c].rank == gs.deck[d].rank));
+            }
+        }
+    }
+    printf("TEST 18 PASSED: Dealt cards are no longer in the deck.\n");
+
+    // -----------------------------------------------
+    // TEST 19: Folded players receive no cards
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    gs.players[0].folded = 1;
+    deck.dealHoleCards();
+    assert(gs.players[0].hand_size == 0);
+    gs.players[0].folded = 0; // reset for next test
+    printf("TEST 19 PASSED: Folded player received no cards.\n");
+
+    // -----------------------------------------------
+    // TEST 20: Disconnected players receive no cards
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    gs.players[0].connected = 0;
+    deck.dealHoleCards();
+    assert(gs.players[0].hand_size == 0);
+    gs.players[0].connected = 1; // reset for next test
+    printf("TEST 20 PASSED: Disconnected player received no cards.\n");
+
+    // -----------------------------------------------
+    // TEST 21: Dealing twice resets hands correctly
+    // -----------------------------------------------
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    deck.dealHoleCards();
+    deck.initDeck(TEXASHOLDEM);
+    deck.shuffleDeck();
+    deck.dealHoleCards();
+    for(int p = 0; p < gs.num_players; p++){
+        assert(gs.players[p].hand_size == 2); // not 4
+    }
+    printf("TEST 21 PASSED: Dealing twice resets hands correctly.\n");
+
+    // -----------------------------------------------
+    // TEST 22: Correct cards dealt per game mode
+    // -----------------------------------------------
+    int expected[] = {2, 2, 4, 3}; // TEXASHOLDEM, ANTEATER_MODE, OMAHA, SEVENSTUD
+    GameMode modes[] = {TEXASHOLDEM, ANTEATER_MODE, OMAHA, SEVENSTUD};
+
+    for(int m = 0; m < 4; m++){
+        gs.game_mode = modes[m];
+        deck.initDeck(modes[m]);
+        deck.shuffleDeck();
+        deck.dealHoleCards();
+        for(int p = 0; p < gs.num_players; p++){
+            assert(gs.players[p].hand_size == expected[m]);
+        }
+        printf("TEST 22.%d PASSED: Correct cards dealt for mode %d.\n", m+1, modes[m]);
+    }
+
+    printf("test_dealHoleCards: ALL PASSED\n");
 
     return 0;
 }
