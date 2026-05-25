@@ -9,10 +9,10 @@ No installation required. A pre-compiled Linux binary is included.
 
 2. Run server (e.g. on crystalcove):
      cd AnteaterPoker
-     ./bin/poker_server 10170
+     bin/poker_server 10170
 
 3. Run client (on each player's machine):
-     ./bin/poker_client crystalcove.eecs.uci.edu 10170
+     bin/poker_client crystalcove.eecs.uci.edu 10170
 
 Note: If running over SSH, X11 forwarding is required to display the GUI:
   Connect with: ssh -X username@crystalcove.eecs.uci.edu
@@ -36,10 +36,10 @@ Requirements:
      make
 
 3. Run server (e.g. on crystalcove):
-     ./bin/poker_server 10170
+     bin/poker_server 10170
 
 4. Run client (on each player's machine):
-     ./bin/poker_client crystalcove.eecs.uci.edu 10170
+     bin/poker_client crystalcove.eecs.uci.edu 10170
 
 To run tests:
   make test

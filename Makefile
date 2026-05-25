@@ -28,25 +28,26 @@ clean:
 	rm -f $(BINDIR)/poker_server $(BINDIR)/poker_client $(BINDIR)/test_game $(BINDIR)/poker_comm
 
 tar:
-	rm -rf /tmp/AnteaterPoker
-	mkdir -p /tmp/AnteaterPoker/src /tmp/AnteaterPoker/bin /tmp/AnteaterPoker/doc
-	cp README COPYRIGHT INSTALL /tmp/AnteaterPoker/
-	cp *.cpp *.hpp *.h /tmp/AnteaterPoker/src/
-	cp Makefile /tmp/AnteaterPoker/src/
-	cp doc/Poker_UserManual.pdf doc/Poker_SoftwareSpec.pdf /tmp/AnteaterPoker/doc/
-	printf 'SRCDIR = src\ninclude src/Makefile\n' > /tmp/AnteaterPoker/Makefile
-	tar czf ../Poker_Alpha.src.tar.gz -C /tmp AnteaterPoker/
-	rm -rf /tmp/AnteaterPoker
-	@echo "Created: ../Poker_Alpha.src.tar.gz"
-	@echo "Unpacks into: AnteaterPoker/"
+	rm -rf /tmp/poker
+	mkdir -p /tmp/poker/src /tmp/poker/bin /tmp/poker/doc
+	cp README COPYRIGHT INSTALL /tmp/poker/
+	cp *.cpp *.hpp *.h /tmp/poker/src/
+	cp Makefile /tmp/poker/src/
+	cp doc/Poker_UserManual.pdf doc/Poker_SoftwareSpec.pdf /tmp/poker/doc/
+	printf 'SRCDIR = src\ninclude src/Makefile\n' > /tmp/poker/Makefile
+	tar czf ../Poker_Alpha_src.tar.gz -C /tmp poker/
+	rm -rf /tmp/poker
+	@echo "Created: ../Poker_Alpha_src.tar.gz"
+	@echo "Unpacks into: poker/"
 
 tar-bin:
-	rm -rf /tmp/AnteaterPoker
-	mkdir -p /tmp/AnteaterPoker/bin /tmp/AnteaterPoker/doc
-	cp README COPYRIGHT INSTALL /tmp/AnteaterPoker/
-	cp $(BINDIR)/poker_server $(BINDIR)/poker_client /tmp/AnteaterPoker/bin/
-	cp doc/Poker_UserManual.pdf /tmp/AnteaterPoker/doc/
-	tar czf ../Poker_Alpha.tar.gz -C /tmp AnteaterPoker/
-	rm -rf /tmp/AnteaterPoker
+	rm -rf /tmp/poker
+	mkdir -p /tmp/poker/bin /tmp/poker/doc
+	cp README COPYRIGHT INSTALL /tmp/poker/
+	cp $(BINDIR)/poker_server /tmp/poker/bin/poker_server
+	cp $(BINDIR)/poker_client /tmp/poker/bin/poker_client
+	cp doc/Poker_UserManual.pdf /tmp/poker/doc/
+	tar czf ../Poker_Alpha.tar.gz -C /tmp poker/
+	rm -rf /tmp/poker
 	@echo "Created: ../Poker_Alpha.tar.gz"
-	@echo "Unpacks into: AnteaterPoker/"
+	@echo "Unpacks into: poker/"

@@ -15,8 +15,8 @@ Features:
   - Server control room with seat management and live player updates
 
 Usage:
-  Start server:  ./bin/poker_server 10170
-  Start client:  ./bin/poker_client crystalcove.eecs.uci.edu 10170
+  Start server:  bin/poker_server 10170
+  Start client:  bin/poker_client crystalcove.eecs.uci.edu 10170
 
   Team 17 assigned port range: 10170-10179
 
