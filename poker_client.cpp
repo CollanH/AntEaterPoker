@@ -13,7 +13,7 @@ int main(int argc, char **argv)
 
     cl.init(port, host);
 
-    guiClientInit(argc, argv);
+    guiClientInit(argc, argv, &cl);
 
     cl.stop();
     return 0;

@@ -8,7 +8,8 @@ PKGDIR   = $(HOME)/tmp_poker_build/poker
 all: $(BINDIR)/poker_server $(BINDIR)/poker_client
 
 $(BINDIR)/poker_server: $(SRCDIR)/poker_server.cpp $(SRCDIR)/network.cpp \
-                         $(SRCDIR)/game.cpp $(SRCDIR)/deck.cpp $(SRCDIR)/gui_server.cpp
+                         $(SRCDIR)/game.cpp $(SRCDIR)/deck.cpp $(SRCDIR)/gui_server.cpp \
+                         $(SRCDIR)/bot.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $^ $(LIBS)
 
 $(BINDIR)/poker_client: $(SRCDIR)/poker_client.cpp $(SRCDIR)/network.cpp \
@@ -18,8 +19,14 @@ $(BINDIR)/poker_client: $(SRCDIR)/poker_client.cpp $(SRCDIR)/network.cpp \
 test:
 	$(CXX) -std=c++17 -Wall -o $(BINDIR)/test_game $(SRCDIR)/test_game.cpp $(SRCDIR)/game.cpp $(SRCDIR)/deck.cpp
 	./$(BINDIR)/test_game
+	$(CXX) -std=c++17 -Wall -o $(BINDIR)/test_bot $(SRCDIR)/test_bot.cpp $(SRCDIR)/game.cpp $(SRCDIR)/deck.cpp $(SRCDIR)/bot.cpp
+	./$(BINDIR)/test_bot
 	$(CXX) -std=c++17 -Wall -pthread -o $(BINDIR)/poker_comm $(SRCDIR)/poker_comm.cpp $(SRCDIR)/network.cpp
 	./$(BINDIR)/poker_comm
+
+test-text:
+	$(CXX) -std=c++17 -Wall -o $(BINDIR)/poker_textui $(SRCDIR)/poker_textui.cpp $(SRCDIR)/game.cpp $(SRCDIR)/deck.cpp $(SRCDIR)/bot.cpp
+	./$(BINDIR)/poker_textui
 
 test-gui:
 	@echo "GUI smoke test: launching server for 2 seconds"
