@@ -10,7 +10,7 @@
 struct LoginUI {
     GtkWidget *window = nullptr;
     GtkWidget *usernameEntry = nullptr;
-    GtkWidget *passwordEntry = nullptr;
+    GtkWidget *emailEntry = nullptr;
     GtkWidget *loginButton = nullptr;
     GtkWidget *errorLabel = nullptr;
     GtkWidget *spinner = nullptr;
@@ -37,11 +37,39 @@ struct SetupUI {
 };
 
 struct WaitingRoomUI {
-
+    GtkWidget *window = nullptr; 
+    GtkWidget *seatLabels[MAX_PLAYERS] = {}; 
+    GtkWidget *timerLabel = nullptr; 
+    GtkWidget *statusLabel = nullptr; 
+    guint timersourceID = 0; 
+    int secondsRemaining = 60; 
 };
 
 struct GameUI{
+    GtkWidget *window = nullptr; 
+    GtkWidget *drawingArea = nullptr; 
+    GtkWidget *communityBox = nullptr; 
+    GtkWidget *potLabel = nullptr; 
+    GtkWidget *phaseLabel = nullptr; 
+    GtkWidget *turnTimerLabel = nullptr; 
+    GtkWidget *foldBtn = nullptr; 
+    GtkWidget *callBtn = nullptr; 
+    GtkWidget *checkBtn = nullptr; 
+    GtkWidget *raiseBtn = nullptr; 
+    GtkWidget *raiseAmountCombo = nullptr; 
+    GtkWidget *addPointsBtn = nullptr; 
+    GtkWidget *winnerOverlay = nullptr; 
+    GtkWidget *winnerLabel = nullptr; 
+    GtkWidget *seatBoxes[MAX_PLAYERS] = {}; 
+    GtkWidget *seatNameLabels[MAX_PLAYERS] = {}; 
+    GtkWidget *seatPtsLabels[MAX_PLAYERS] = {}; 
+    GtkWidget *cardImages[MAX_PLAYERS][7] = {}; 
+    guint timersourceID = 0; 
+    int secondsRemaining = 0; 
+    int mySeat = 0; 
+    int addPointsCount = 0; 
 
+    std::function<void(const std::string&, int)> onAction; 
 };
 
 //function declarations

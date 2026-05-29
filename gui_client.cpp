@@ -148,7 +148,7 @@ static GtkWidget *makeCard(int rank, int suit, bool faceDown) {
 
 ////////////////login screen///////////////
 
-// callback pass to onLoginClicked
+// callback email to onLoginClicked
 struct loginData { LoginUI *ui; Client *client; }; 
 
 static void onLoginClicked (GtkWidget * /*btn*/, gpointer data) {
@@ -157,38 +157,45 @@ static void onLoginClicked (GtkWidget * /*btn*/, gpointer data) {
     Client *client = cb->client; 
 
     const char *user = gtk_entry_get_text(GTK_ENTRY(ui->usernameEntry));
-    const char *pass = gtk_entry_get_text(GTK_ENTRY(ui->passwordEntry));
+    const char *email = gtk_entry_get_text(GTK_ENTRY(ui->emailEntry));
  
-    if (std::strlen(user) == 0 || std::strlen(pass) == 0) {
-        guiShowError(ui, "Username and password are required.");
-        return;
+    if (std::strlen(user) == 0) {
+        guiShowError(ui, "Please enter a usename."); 
+        return; 
+    }
+
+    //checking if email ends with @uci.edu
+    std::string emailStr(email); 
+    const std::string uci = "@uci.edu"; 
+    if(emailStr.size() < uci.size() || emailStr.compare(emailStr.size() - uci.size(), uci.size(), uci) != 0) {
+        guiShowError (ui, "Please enter a valid @uci.edu email."); 
+        return; 
     }
  
     gtk_widget_show(ui->spinner);
     gtk_spinner_start(GTK_SPINNER(ui->spinner));
 
-    //join command to server 
-    std::string cmd = std::string("EVENT join:") + user + ":" + pass;
-    if (client && client->sockfd >= 0) {
-        client->send_line(cmd);
-        //waiting for server response 
-        std::string response;
-        if (client->recv_line(response) && response == "ACK") {
-            gtk_spinner_stop(GTK_SPINNER(ui->spinner));
-            gtk_widget_hide(ui->spinner);
-            guiModeSelect(gModeUI);
-            return;
+    //sending username and email to server instead of username and password 
+    std::string cmd = std::string("EVENT join:") + user + ":" + email; 
+    if(client && client ->sockfd >= 0) {
+        client ->send_line(cmd); 
+
+        std:: string resp; 
+        if(client->recv_line(resp) && resp == "ACK") {
+            gtk_spinner_stop(GTK_SPINNER(ui->spinner)); 
+            gtk_widget_hide(ui->spinner); 
+            guiModeSelect(gModeUI); 
+            return; 
         }
-        guiShowError(ui, "Login failed. Check credentials or server connection.");
+        guiShowError(ui, "Login failed. Check your username and UCI email."); 
     } else {
-        //no live server — advance for local testing
         gtk_spinner_stop(GTK_SPINNER(ui->spinner));
         gtk_widget_hide(ui->spinner);
-        guiModeSelect(gModeUI);
+        guiModeSelect(gModeUI); 
     }
 
-     gtk_spinner_stop(GTK_SPINNER(ui->spinner));
-        gtk_widget_hide(ui->spinner);
+    gtk_spinner_stop(GTK_SPINNER(ui->spinner));
+    gtk_widget_hide(ui->spinner);
     
 }
 
@@ -204,12 +211,12 @@ LoginUI *guiBuildLogin(Client *client) {
     gtk_widget_set_size_request(box, 380, -1);
     gtk_box_pack_start(GTK_BOX(outer), box, FALSE, FALSE, 0);
     
-    GtkWidget *title = gtk_label_new("ANTEATER POKER");
-    gtk_widget_set_name(title, "screen-title");
+    GtkWidget *title = gtk_label_new("ANTEATER POKER Login");
+    gtk_widget_set_name(title, "login-title");
     gtk_box_pack_start(GTK_BOX(box), title, FALSE, FALSE, 0);
  
     GtkWidget *sub = gtk_label_new("UC Irvine — Collan's Angels");
-    gtk_widget_set_name(sub, "screen-title");
+    gtk_widget_set_name(sub, "login-title");
     gtk_box_pack_start(GTK_BOX(box), sub, FALSE, FALSE, 0);
  
     gtk_box_pack_start(GTK_BOX(box),
@@ -222,13 +229,13 @@ LoginUI *guiBuildLogin(Client *client) {
     gtk_entry_set_placeholder_text(GTK_ENTRY(ui->usernameEntry), "Enter username");
     gtk_box_pack_start(GTK_BOX(box), ui->usernameEntry, FALSE, FALSE, 0);
  
-    GtkWidget *lbl_pass = gtk_label_new("Password");
-    gtk_widget_set_name(lbl_pass, "label-password");
-    gtk_box_pack_start(GTK_BOX(box), lbl_pass, FALSE, FALSE, 0);
-    ui->passwordEntry = gtk_entry_new();
-    gtk_entry_set_visibility(GTK_ENTRY(ui->passwordEntry), FALSE);
-    gtk_entry_set_placeholder_text(GTK_ENTRY(ui->passwordEntry), "Enter password");
-    gtk_box_pack_start(GTK_BOX(box), ui->passwordEntry, FALSE, FALSE, 0);
+    GtkWidget *lbl_email = gtk_label_new("UCI Email");
+    gtk_widget_set_name(lbl_email, "label-password");
+    gtk_box_pack_start(GTK_BOX(box), lbl_email, FALSE, FALSE, 0);
+    ui->emailEntry = gtk_entry_new();
+    gtk_entry_set_visibility(GTK_ENTRY(ui->emailEntry), TRUE);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(ui->emailEntry), "user@uci.edu");
+    gtk_box_pack_start(GTK_BOX(box), ui->emailEntry, FALSE, FALSE, 0);
 
     ui->errorLabel = gtk_label_new("");
     gtk_widget_set_name(ui->errorLabel, "error-label");
@@ -236,12 +243,26 @@ LoginUI *guiBuildLogin(Client *client) {
  
     ui->loginButton = gtk_button_new_with_label("Login");
     gtk_widget_set_name(ui->loginButton, "login-btn");
+
+    auto *cbdata = new loginData{ui,client}; 
+    g_signal_connect(ui->loginButton, "Clicked", G_CALLBACK(onLoginClicked), cbdata); 
+    gtk_box_pack_start(GTK_BOX(box), ui->loginButton, FALSE, FALSE, 6); 
+
+    ui->spinner = gtk_spinner_new(); 
+    gtk_box_pack_start(GTK_BOX(box), ui->spinner, FALSE, FALSE, 0); 
+
+    gtk_widget_show_all(outer); 
+    gtk_widget_hide(ui->spinner); 
+
+    gtk_stack_add_named(GTK_STACK(gStack), outer, "Login"); 
+    ui->window = outer; 
+    return ui; 
  
 }
 
 void guiShowError(LoginUI *ui, const char *message) {
     gtk_label_set_text(GTK_LABEL(ui->errorLabel), message);
-    gtk_entry_set_text(GTK_ENTRY(ui->passwordEntry), "");
+    gtk_entry_set_text(GTK_ENTRY(ui->emailEntry), "");
 }
 
 ///////////game mode select screen////////////
@@ -398,4 +419,473 @@ void guiGameType(SetupUI */*ui*/){
 }
 
 ///////////////waiting room screen ////////////////////
+static gboolean onWait(gpointer data) {
+    auto *ui = static_cast<WaitingRoomUI *>(data); 
+    ui -> secondsRemaining--; 
+
+    char buf[8]; 
+    std::snprintf(buf, sizeof(buf), "%d:%02d", ui -> secondsRemaining / 60, ui->secondsRemaining % 60); gtk_label_set_text(GTK_LABEL(ui->timerLabel), buf); 
+
+    if (ui->secondsRemaining <= 0) {
+        ui->timersourceID = 0; 
+
+        //timer expired
+        if(!gGameUI) gGameUI = guiBuildGame(gClient); 
+        switchTo("game"); 
+        return G_SOURCE_REMOVE; 
+    }
+
+    return G_SOURCE_CONTINUE; 
+}
+
+WaitingRoomUI *guiBuildWaitRoom() {
+    auto *ui = new WaitingRoomUI{}; 
+    ui->secondsRemaining = 60; 
+    GtkWidget * outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0); 
+    gtk_widget_set_halign(outer, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(outer, GTK_ALIGN_CENTER);
+ 
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
+    gtk_widget_set_name(box, "screen-bg");
+    gtk_widget_set_size_request(box, 460, -1);
+    gtk_box_pack_start(GTK_BOX(outer), box, FALSE, FALSE, 0);
+
+    GtkWidget *title = gtk_label_new("Waiting Room");
+    gtk_widget_set_name(title, "screen-title");
+    gtk_box_pack_start(GTK_BOX(box), title, FALSE, FALSE, 0);
+ 
+    GtkWidget *grid = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
+    gtk_box_pack_start(GTK_BOX(box), grid, FALSE, FALSE, 0);
+
+    for (int i = 0; i < MAX_PLAYERS; ++i) {
+        char text[32]; 
+        std::snprintf(text, sizeof(text), "Seat %d - Empty", i + 1); 
+        ui->seatLabels[i] = gtk_label_new(text);
+        gtk_style_context_add_class(gtk_widget_get_style_context(ui->seatLabels[i]), "seat-label"); 
+        gtk_widget_set_size_request(ui->seatLabels[i], 180, 40); 
+        gtk_grid_attach(GTK_GRID(grid), ui->seatLabels[i], i %2, i/2, 1, 1); 
+    }
+
+    ui->timerLabel = gtk_label_new("1:00"); 
+    gtk_widget_set_name(ui->timerLabel, "wait-timer"); 
+    gtk_box_pack_start(GTK_BOX(box), ui->timerLabel, FALSE, FALSE, 8); 
+
+    ui->statusLabel = gtk_label_new("Waiting for players to join..."); 
+    gtk_widget_set_name(ui->statusLabel, "wait-status"); 
+    gtk_box_pack_start(GTK_BOX(box), ui->statusLabel, FALSE, FALSE, 0);
+
+    gtk_widget_show_all(outer); 
+    gtk_stack_add_named(GTK_STACK(gStack), outer, "wait-room"); 
+    ui->window = outer; 
+    return ui; 
+}    
+
+void guiWaitRoom(WaitingRoomUI *ui) {
+    switchTo("wait-room"); 
+    if(ui->timersourceID== 0)
+        ui->timersourceID = g_timeout_add(1000, onWait,ui); 
+}
+
+
+////////////////////main game table/////////////////////
+
+static gboolean onFeltDraw(GtkWidget *w, cairo_t *cr, gpointer /*data*/) {
+    int width  = gtk_widget_get_allocated_width(w);
+    int height = gtk_widget_get_allocated_height(w);
+    double cx = width / 2.0, cy = height / 2.0;
+    double rx = cx - 4, ry = cy - 4;
+ 
+    cairo_save(cr);
+    cairo_translate(cr, cx, cy);
+    cairo_scale(cr, 1.0, ry / rx);
+
+    //ring border
+    cairo_set_source_rgb(cr, 0.54, 0.42, 0.08);
+    cairo_arc(cr, 0, 0, rx, 0, 2 * G_PI);
+    cairo_fill(cr);
+
+    //green 
+    cairo_set_source_rgb(cr, 0.08, 0.36, 0.23);
+    cairo_arc(cr, 0, 0, rx - 8, 0, 2 * G_PI);
+    cairo_fill(cr);
+
+    cairo_set_source_rgba(cr, 0, 0, 0, 0.2);
+    cairo_set_line_width(cr, 2);
+    cairo_arc(cr, 0, 0, rx - 22, 0, 2 * G_PI);
+    cairo_stroke(cr);
+
+    cairo_restore(cr);
+    return FALSE;
+}
+
+//action button 
+struct ActionCbData {GameUI *ui; std::string action;}; 
+
+static void disableActionBtn(GameUI *ui) {
+    gtk_widget_set_sensitive(ui->foldBtn, FALSE); 
+    gtk_widget_set_sensitive(ui->callBtn, FALSE); 
+    gtk_widget_set_sensitive(ui->checkBtn, FALSE); 
+    gtk_widget_set_sensitive(ui->raiseBtn, FALSE); 
+}
+
+static void sendAction(GameUI *ui, const std::string &action, int amount = 0) {
+    guiStartTimer(ui,0); 
+    disableActionBtn(ui); 
+
+    std::string line = "EVENT action:" + action; 
+    if(amount> 0) {
+        line+= ":" + std::to_string(amount); 
+    }
+
+    if(gClient && gClient->sockfd >= 0) {
+        gClient->send_line(line); 
+        std::string ack; gClient->recv_line(ack); 
+    }
+
+    if (ui->onAction) 
+        ui->onAction(action,amount); 
+}
+
+static void onFoldClicked(GtkWidget * /*btn*/, gpointer data) {
+    sendAction(static_cast<GameUI *>(data), "fold"); 
+}
+
+static void onCallClicked(GtkWidget * /*btn*/, gpointer data) {
+    sendAction(static_cast<GameUI *>(data), "call"); 
+}
+
+static void onCheckClicked(GtkWidget * /*btn*/, gpointer data) {
+    sendAction(static_cast<GameUI *>(data), "check"); 
+}
+
+static void onRaiseClicked(GtkWidget * /*btn*/, gpointer data) {
+    auto *ui = static_cast<GameUI *>(data); 
+    static const int raiseAmounts[] = {5, 10,25,50,100,500}; 
+    int idx = gtk_combo_box_get_active(GTK_COMBO_BOX(ui->raiseAmountCombo)); 
+
+    int amount = (idx >= 0 && idx < 6) ? raiseAmounts[idx] : 5; 
+    sendAction(ui, "raise", amount); 
+}
+
+static void onAddPointsClicked(GtkWidget *btn, gpointer data) {
+    auto *ui = static_cast<GameUI *>(data); 
+    ++ui->addPointsCount; 
+
+    //3 available times to do 
+    if (ui->addPointsCount>=3)
+        gtk_widget_set_sensitive(btn,FALSE); 
+
+    if (gClient && gClient->sockfd>= 0) {
+        gClient->send_line("EVENT add_points"); 
+        std::string ack; gClient->recv_line(ack); 
+    }
+}
+
+GameUI *guiBuildGame(Client *client) {
+    (void)client; 
+    auto *ui = new GameUI{}; 
+
+
+    //verticla box
+    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8); 
+    gtk_widget_set_margin_top(root,12); 
+    gtk_widget_set_margin_bottom(root,12); 
+    gtk_widget_set_margin_start(root,16); 
+    gtk_widget_set_margin_end(root,16); 
+
+    //top 
+    GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16); 
+    gtk_box_pack_start(GTK_BOX(root), top, FALSE, FALSE, 0); 
+
+    ui->phaseLabel = gtk_label_new("Phase: PRE_FLOP"); 
+    gtk_widget_set_name(ui->phaseLabel, "phase-label"); 
+    gtk_box_pack_start(GTK_BOX(top), ui->phaseLabel, FALSE, FALSE, 0); 
+
+    ui->potLabel = gtk_label_new("Pot: 0 Points"); 
+    gtk_widget_set_name(ui->potLabel, "pot-label"); 
+    gtk_box_pack_start(GTK_BOX(top), ui->potLabel, TRUE, FALSE, 0); 
+
+    ui->turnTimerLabel = gtk_label_new("turn-timer"); 
+    gtk_widget_set_name(ui->turnTimerLabel, "turn-timer"); 
+    gtk_box_pack_end(GTK_BOX(top), ui->turnTimerLabel, FALSE, FALSE, 0); 
+
+    //overlay
+    GtkWidget *overlay = gtk_overlay_new(); 
+    ui->drawingArea = gtk_drawing_area_new(); 
+    gtk_widget_set_name(ui->drawingArea, "felt"); 
+    gtk_widget_set_size_request(ui->drawingArea, 740,340); 
+    g_signal_connect(ui->drawingArea, "draw", G_CALLBACK(onFeltDraw), nullptr); 
+    gtk_container_add(GTK_CONTAINER(overlay), ui->drawingArea); 
+    gtk_box_pack_start(GTK_BOX(root), overlay, TRUE, TRUE, 0); 
+
+    //community cards 
+    ui->communityBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6); 
+    gtk_widget_set_halign(ui->communityBox, GTK_ALIGN_CENTER); 
+    gtk_widget_set_valign(ui->communityBox, GTK_ALIGN_CENTER); 
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), ui->communityBox); 
+    gtk_overlay_set_overlay_pass_through(GTK_OVERLAY(overlay), ui->communityBox, TRUE); 
+
+    for(int i = 0; i<5; ++i){
+
+        GtkWidget *commCard = makeCard(0,0,true); 
+        gtk_box_pack_start(GTK_BOX(ui->communityBox), commCard, FALSE, FALSE, 0); 
+    }
+    //seat boxes
+    struct SeatPos { double ml; double mt; GtkAlign ha; GtkAlign va; };
+    static const SeatPos pos[MAX_PLAYERS] = {
+        { 0.08, 0.04, GTK_ALIGN_START,  GTK_ALIGN_START  },
+        { 0.40, 0.04, GTK_ALIGN_CENTER, GTK_ALIGN_START  },
+        { 0.74, 0.04, GTK_ALIGN_END,    GTK_ALIGN_START  },
+        { 0.03, 0.48, GTK_ALIGN_START,  GTK_ALIGN_CENTER },
+        { 0.84, 0.48, GTK_ALIGN_END,    GTK_ALIGN_CENTER },
+        { 0.16, 0.80, GTK_ALIGN_START,  GTK_ALIGN_END    },
+        { 0.58, 0.80, GTK_ALIGN_END,    GTK_ALIGN_END    },
+    };
+
+    for(int i = 0; i<MAX_PLAYERS; ++i) {
+        ui->seatBoxes[i] = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2); 
+        gtk_widget_set_halign(ui->seatBoxes[i], pos[i].ha); 
+        gtk_widget_set_valign(ui->seatBoxes[i], pos[i].va); 
+        gtk_widget_set_margin_start(ui->seatBoxes[i], static_cast<int>(pos[i].ml * 340)); 
+        gtk_widget_set_margin_top (ui->seatBoxes[i], static_cast<int>(pos[i].mt * 340)); 
+
+        char nameTxt[32], ptsTxt[16]; 
+        std::snprintf(nameTxt, sizeof(nameTxt), "Seat %d", i + 1); 
+        std::snprintf(ptsTxt, sizeof(ptsTxt), "- pts"); 
+
+        ui->seatNameLabels[i] = gtk_label_new(nameTxt); 
+        ui->seatPtsLabels[i] = gtk_label_new(ptsTxt); 
+        gtk_style_context_add_class(gtk_widget_get_style_context(ui->seatPtsLabels[i]), "seat-pts"); 
+        gtk_box_pack_start(GTK_BOX(ui->seatBoxes[i]), ui->seatNameLabels[i], FALSE, FALSE, 0); 
+
+        GtkWidget *cardRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2); 
+        for(int j = 0; j <2; ++j) {
+            GtkWidget *card = makeCard(0,0,true); 
+            ui->cardImages[i][j] = card;
+            gtk_box_pack_start(GTK_BOX(cardRow), card, FALSE, FALSE, 0); 
+
+        }
+
+        gtk_box_pack_start(GTK_BOX(ui->seatBoxes[i]), cardRow, FALSE, FALSE, 2); 
+
+        gtk_overlay_add_overlay(GTK_OVERLAY(overlay), ui->seatBoxes[i]); 
+        gtk_overlay_set_overlay_pass_through(GTK_OVERLAY(overlay), ui->seatBoxes[i], TRUE); 
+
+
+    }
+
+    //winner pops until showdown 
+    ui->winnerOverlay = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10); 
+    gtk_widget_set_name(ui->winnerOverlay, "winner-overlay"); 
+    gtk_widget_set_halign(ui->winnerOverlay, GTK_ALIGN_CENTER); 
+    gtk_widget_set_valign(ui->winnerOverlay, GTK_ALIGN_CENTER); 
+    ui->winnerLabel = gtk_label_new("Winner!"); 
+    gtk_widget_set_name(ui->winnerLabel, "winner-label"); 
+    gtk_box_pack_start(GTK_BOX(ui->winnerOverlay), ui->winnerLabel, FALSE, FALSE, 0); 
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), ui->winnerOverlay); 
+
+    //action button bar
+    GtkWidget *btnBar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10); 
+    gtk_widget_set_halign(btnBar, GTK_ALIGN_CENTER); 
+    gtk_box_pack_start(GTK_BOX(root), btnBar, FALSE, FALSE, 4); 
+
+    struct {GtkWidget **w; const char *label; const char *cls1; const char *cls2; GCallback cb; } btns[] = {
+        {&ui->foldBtn, "Fold", "action-btn", "fold-btn", G_CALLBACK(onFoldClicked) }, 
+        {&ui->callBtn, "Call", "action-btn", "call-btn", G_CALLBACK(onCallClicked) }, 
+        {&ui->checkBtn, "Check", "action-btn", "check-btn", G_CALLBACK(onCheckClicked) }, 
+        {&ui->raiseBtn, "Raise", "raise-btn", "raise-btn", G_CALLBACK(onRaiseClicked) },
+
+    };
+
+    for(auto &b : btns) {
+        *b.w = gtk_button_new_with_label(b.label); 
+        gtk_style_context_add_class(gtk_widget_get_style_context(*b.w), b.cls1);
+        gtk_style_context_add_class(gtk_widget_get_style_context(*b.w), b.cls2);
+        g_signal_connect(*b.w, "clicked", b.cb, ui);
+        gtk_widget_set_sensitive(*b.w, FALSE); // disabled until action request 
+        gtk_box_pack_start(GTK_BOX(btnBar), *b.w, FALSE, FALSE, 0);
+    }
+
+    //raise amount 
+    ui->raiseAmountCombo = gtk_combo_box_text_new(); 
+    for (const char *a : {"5", "10", "25", "50", "100", "500" })
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->raiseAmountCombo), a); 
+    gtk_combo_box_set_active(GTK_COMBO_BOX(ui->raiseAmountCombo), 0); 
+    gtk_box_pack_start(GTK_BOX(btnBar), ui->raiseAmountCombo, FALSE, FALSE, 0); 
+
+    //10 points button
+    ui->addPointsBtn = gtk_button_new_with_label("+10 Points"); 
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->addPointsBtn), "action-btn"); 
+    g_signal_connect(ui->addPointsBtn, "clicked", G_CALLBACK(onAddPointsClicked), ui); 
+    gtk_box_pack_end(GTK_BOX(btnBar), ui->addPointsBtn, FALSE, FALSE, 0); 
+
+    gtk_widget_show_all(root); 
+    gtk_widget_hide(ui->winnerOverlay); 
+
+    gtk_stack_add_named(GTK_STACK(gStack), root, "game"); 
+    ui->window = root; 
+    return ui; 
+
+}
+
+/////////////render game /////////////////
+void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
+    if (!ui || !gs) 
+        return; 
+    ui->mySeat = mySeat; 
+
+    //phase label
+    static const char *phaseNames[] = {
+        "PREFLOP", "FLOP", "TURN", "RIVER", "SHOWDOWN"
+
+    }; 
+
+    char buf[64]; 
+    std::snprintf(buf,sizeof(buf), "Phase %s", phaseNames[static_cast<int>(gs->phase)]); 
+    gtk_label_set_text(GTK_LABEL(ui->phaseLabel), buf); 
+
+    //pot label
+    std::snprintf(buf,sizeof(buf), "Pot: %d Points", gs->pot); 
+    gtk_label_set_text(GTK_LABEL(ui->potLabel), buf); 
+
+
+    //perseat update
+    for (int i = 0; i <gs->num_players && i < MAX_PLAYERS; ++i) {
+        const Player &p = gs->players[i]; 
+        if (!p.connected) continue; 
+        
+        gtk_label_set_text(GTK_LABEL(ui->seatNameLabels[i]), p.name);
+        std::snprintf(buf,sizeof(buf), "%d pts", p.points); 
+        gtk_label_set_text(GTK_LABEL(ui->seatPtsLabels[i]), buf); 
+
+        bool showFaceUp = (i == mySeat); 
+        int cardsToShow = (p.hand_size < 2) ? p.hand_size : 2; 
+        for (int j = 0; j< cardsToShow; ++j ) {
+            GtkWidget *cardRow = gtk_widget_get_parent(ui->cardImages[i][j]); 
+            gtk_container_remove(GTK_CONTAINER(cardRow), GTK_WIDGET(ui->cardImages[i][j])); 
+
+            GtkWidget *newCard = makeCard(p.hand[j].rank, p.hand[j].suit, !showFaceUp); 
+            ui->cardImages[i][j] = newCard; 
+            gtk_box_pack_start(GTK_BOX(cardRow), GTK_WIDGET(newCard), gboolean(FALSE), gboolean(FALSE), guint(0)); 
+            gtk_widget_show(GTK_WIDGET(newCard)); 
+            
+        }
+    }
+
+    //community cards
+    int numCommunity = 0; 
+    if(gs->phase == FLOP) numCommunity = 3; 
+    else if (gs->phase == TURN) numCommunity = 4; 
+    else if(gs->phase == RIVER || gs->phase == SHOWDOWN) numCommunity = 5; 
+
+    GList *children = gtk_container_get_children(GTK_CONTAINER(ui->communityBox)); 
+    GList *iter = children; 
+    for (int i = 0; iter && i < 5; ++i, iter = iter->next) {
+        GtkWidget *old = GTK_WIDGET(iter->data); 
+        GtkWidget *parent = gtk_widget_get_parent(GTK_WIDGET(old)); 
+        GtkWidget *fresh = (i<numCommunity) ? makeCard(gs->community[i].rank, gs->community[i].suit, false) : makeCard(0,0,true); 
+        gtk_container_remove(GTK_CONTAINER(parent), GTK_WIDGET(old)); 
+        gtk_box_pack_start(GTK_BOX(parent), GTK_WIDGET(fresh), (gboolean)FALSE, (gboolean)FALSE, (guint)0); 
+        gtk_widget_show(GTK_WIDGET(fresh)); 
+    }
+
+    g_list_free(children); 
+
+    gtk_widget_queue_draw(ui->drawingArea); 
+    
+}
+
+///////gui enable buttons//////////////
+void guiEnableButtons(GameUI *ui, int canCheck, int currentBet) {
+    if (!ui) return; 
+    char label[32]; 
+    std::snprintf(label, sizeof(label), "Call (%d)", currentBet); 
+    gtk_button_set_label(GTK_BUTTON(ui->callBtn), label); 
+
+    gtk_widget_set_sensitive (ui->foldBtn, TRUE); 
+    gtk_widget_set_sensitive (ui->callBtn, currentBet >0 ? TRUE: FALSE); 
+    gtk_widget_set_sensitive (ui->checkBtn, canCheck ? TRUE: FALSE); 
+    gtk_widget_set_sensitive(ui->raiseBtn, TRUE); 
+}
+
+/////////////////guishow win//////////////
+void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon) {
+    if (!ui) return; 
+    char buf[128]; 
+    std::snprintf(buf,sizeof(buf), "%s wind + %d Ants!", winnerName, pointsWon); 
+    gtk_label_set_text(GTK_LABEL(ui->winnerLabel), buf); 
+    gtk_widget_show(ui->winnerOverlay); 
+    disableActionBtn(ui); 
+    //////TODO: cards face up 
+}
+
+
+////////////////start timer////////////////
+static gboolean onTurnTick(gpointer data) {
+    auto *ui = static_cast<GameUI *>(data); 
+    if(ui->secondsRemaining <=0) {
+        gtk_label_set_text(GTK_LABEL(ui->turnTimerLabel), "Time's up"); 
+    ui->timersourceID = 0; 
+    sendAction(ui, "Fold"); //auto folding 
+    return G_SOURCE_REMOVE; 
+    }
+
+    char buf[16]; 
+    std::snprintf(buf,sizeof(buf), "%ds", ui->secondsRemaining); 
+    gtk_label_set_text(GTK_LABEL(ui->turnTimerLabel), buf); 
+    --ui->secondsRemaining; 
+    return G_SOURCE_CONTINUE; 
+}
+
+void guiStartTimer(GameUI *ui, int seconds) {
+    if(!ui) return; 
+
+    if(ui->timersourceID != 0) {
+        g_source_remove(ui->timersourceID); 
+        ui->timersourceID = 0; 
+    }
+
+    if (seconds <= 0) {
+        gtk_label_set_text(GTK_LABEL(ui->turnTimerLabel), "-"); 
+        return; 
+    }
+
+    ui->secondsRemaining = seconds; 
+    char buf[16]; 
+    std::snprintf(buf, sizeof(buf), "%ds", seconds); 
+    gtk_label_set_text(GTK_LABEL(ui->turnTimerLabel), buf); 
+    ui->timersourceID = g_timeout_add(1000, onTurnTick, ui); 
+}
+
+
+/////////////////////////guiclient in it ///////////////////////
+
+void guiClientInit(int argc, char **argv, Client *client) {
+    gClient = client; 
+    gtk_init(&argc, &argv); 
+    loadStyles(); 
+
+    gWindow = gtk_window_new(GTK_WINDOW_TOPLEVEL); 
+    gtk_window_set_title(GTK_WINDOW(gWindow), "Anteater Poker "); 
+    gtk_window_set_default_size(GTK_WINDOW(gWindow), 820, 620);
+    g_signal_connect(gWindow, "destroy", G_CALLBACK(gtk_main_quit), nullptr); 
+
+    gStack = gtk_stack_new(); 
+    gtk_stack_set_transition_type(GTK_STACK(gStack), GTK_STACK_TRANSITION_TYPE_SLIDE_LEFT); 
+    gtk_stack_set_transition_duration(GTK_STACK(gStack), 260); 
+    gtk_container_add(GTK_CONTAINER(gWindow), gStack); 
+
+    //building all screens and adding to stack 
+    gLoginUI = guiBuildLogin(client); 
+    gModeUI = guiBuildModeSelect(); 
+
+    gtk_widget_show_all(gWindow); 
+    switchTo("Login"); 
+
+    gtk_main(); 
+
+    
+}
 
