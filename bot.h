@@ -25,6 +25,7 @@ typedef struct
 } BotAction;
 
 //called by the server game loop when current_seat belongs to a bot
-BotAction BotDecide(BotProfile profile, const GameState *gs, int seat);
+//callAmount: points needed to stay in the hand (0 = free check)
+BotAction BotDecide(BotProfile profile, const GameState *gs, int seat, int callAmount);
 
 #endif // BOT_H

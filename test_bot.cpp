@@ -126,7 +126,7 @@ void testActionValidity()
 
             for (pi = 0; pi < 4; pi++)
             {
-                a = BotDecide(profiles[pi], &gs, 0);
+                a = BotDecide(profiles[pi], &gs, 0, 0);
 
                 assert(a.type >= BOT_ACTION_FOLD && a.type <= BOT_ACTION_RAISE);
                 if (a.type == BOT_ACTION_RAISE)
@@ -170,7 +170,7 @@ void testZottyIsRandom()
 
     for (i = 0; i < 300; i++)
     {
-        a = BotDecide(BOT_ZOTTY, &gs, 0);
+        a = BotDecide(BOT_ZOTTY, &gs, 0, 0);
         if      (a.type == BOT_ACTION_FOLD)  folds++;
         else if (a.type == BOT_ACTION_CALL)  calls++;
         else if (a.type == BOT_ACTION_RAISE) raises++;
@@ -199,7 +199,7 @@ void testAntsyAlwaysRaises()
 
     for (i = 0; i < 50; i++)
     {
-        a = BotDecide(BOT_ANTSY, &gs, 0);
+        a = BotDecide(BOT_ANTSY, &gs, 0, 0);
         assert(a.type   == BOT_ACTION_RAISE);
         assert(a.amount == gs.players[0].points);
     }
@@ -223,7 +223,7 @@ void testAnitaFoldsHighCard()
     folds = 0;
     for (i = 0; i < 20; i++)
     {
-        a = BotDecide(BOT_ANITA, &gs, 0);
+        a = BotDecide(BOT_ANITA, &gs, 0, 0);
         if (a.type == BOT_ACTION_FOLD) folds++;
     }
 
@@ -243,7 +243,7 @@ void testAnitaCallsPocketPair()
 
     for (i = 0; i < 20; i++)
     {
-        a = BotDecide(BOT_ANITA, &gs, 0);
+        a = BotDecide(BOT_ANITA, &gs, 0, 0);
         assert(a.type == BOT_ACTION_CALL);
     }
     printf("PASS: testAnitaCallsPocketPair  called 20/20 with pocket 9s\n");
@@ -266,7 +266,7 @@ void testAldrichStrongHandRaises()
     raises500 = 0;
     for (i = 0; i < 30; i++)
     {
-        a = BotDecide(BOT_ALDRICH, &gs, 0);
+        a = BotDecide(BOT_ALDRICH, &gs, 0, 0);
         if (a.type == BOT_ACTION_RAISE && a.amount == 500)
         {
             raises500++;
@@ -294,7 +294,7 @@ void testAldrichWeakHandFolds()
     folds = 0;
     for (i = 0; i < 40; i++)
     {
-        a = BotDecide(BOT_ALDRICH, &gs, 0);
+        a = BotDecide(BOT_ALDRICH, &gs, 0, 0);
         if (a.type == BOT_ACTION_FOLD) folds++;
     }
 
@@ -324,7 +324,7 @@ void testAldrichRoyalFlushRaises()
 
     for (i = 0; i < 20; i++)
     {
-        a = BotDecide(BOT_ALDRICH, &gs, 0);
+        a = BotDecide(BOT_ALDRICH, &gs, 0, 0);
         assert(a.type == BOT_ACTION_RAISE && a.amount == 500);
     }
     printf("PASS: testAldrichRoyalFlushRaises  raised 500 every time with royal flush\n");

@@ -17,8 +17,8 @@ int       buildRemainingDeck(const GameState *gs, int seat, Card *out);
 HandScore evalWithSim(const Card *hole, int holeSize, const Card *comm, GameMode mode);
 double    monteCarloWinRate(const GameState *gs, int seat, int trials);
 BotAction zottyDecide(void);
-BotAction anitaDecide(const GameState *gs, int seat);
-BotAction aldrichDecide(const GameState *gs, int seat);
+BotAction anitaDecide(const GameState *gs, int seat, int callAmount);
+BotAction aldrichDecide(const GameState *gs, int seat, int callAmount);
 BotAction antsyDecide(const GameState *gs, int seat);
 
 bool botSeeded;
@@ -384,12 +384,31 @@ BotAction zottyDecide(void)
     }
 }
 
-//Anita (The Strategist): beginner-level hand evaluation - fold weak, call pair, raise strong
-BotAction anitaDecide(const GameState *gs, int seat)
+//rough equity estimates per hand rank — Anita uses these instead of Monte Carlo
+static const double ANITA_EQUITY[13] = {
+    0.20, //HIGH_CARD
+    0.55, //PAIR
+    0.70, //TWO_PAIR
+    0.80, //THREE_OF_A_KIND
+    0.85, //STRAIGHT
+    0.85, //FLUSH
+    0.90, //FULL_HOUSE
+    0.95, //FOUR_OF_A_KIND
+    0.97, //STRAIGHT_FLUSH
+    0.99, //ROYAL_FLUSH
+    0.99, //ANTEATER_FLUSH
+    0.99, //ANTEATER_STRAIGHT_FLUSH
+    1.00  //ANTEATER_ROYAL_FLUSH
+};
+
+//Anita (The Strategist): hand rank + pot odds — smarter than Zotty, no Monte Carlo
+BotAction anitaDecide(const GameState *gs, int seat, int callAmount)
 {
     BotAction action;
     HandScore score;
     HandRank  rank;
+    double    handEquity;
+    double    potOdds;
 
     score = evalBotHand(gs, seat);
     rank  = (HandRank)score.v[0];
@@ -397,13 +416,33 @@ BotAction anitaDecide(const GameState *gs, int seat)
     action.amount = 0;
     action.type   = BOT_ACTION_FOLD;
 
+    //always fold high card — not worth any price
     if (rank < PAIR)
     {
         return action;
     }
-    if (rank == PAIR)
+
+    //for pair and above: check if pot odds make the call profitable
+    potOdds = (callAmount > 0 && gs->pot + callAmount > 0)
+              ? (double)callAmount / (double)(gs->pot + callAmount)
+              : 0.0;
+
+    handEquity = ANITA_EQUITY[rank];
+
+    if (handEquity < potOdds)
+    {
+        return action; //not enough equity to justify the price
+    }
+
+    if (rank <= PAIR)
     {
         action.type = BOT_ACTION_CALL;
+        return action;
+    }
+    if (rank <= STRAIGHT)
+    {
+        action.type   = BOT_ACTION_RAISE;
+        action.amount = 25;
         return action;
     }
     action.type   = BOT_ACTION_RAISE;
@@ -411,33 +450,43 @@ BotAction anitaDecide(const GameState *gs, int seat)
     return action;
 }
 
-//Aldrich (The Expert): Monte Carlo win-rate simulation, bluffs 25% when weak to stay unpredictable
-BotAction aldrichDecide(const GameState *gs, int seat)
+//Aldrich (The Expert): Monte Carlo equity vs pot odds — never calls without justification
+BotAction aldrichDecide(const GameState *gs, int seat, int callAmount)
 {
     BotAction action;
     double    winRate;
+    double    potOdds;
+    double    threshold;
 
     winRate = monteCarloWinRate(gs, seat, ALDRICH_TRIALS);
+
+    //pot odds: minimum equity needed to break even on the call
+    potOdds = (callAmount > 0 && gs->pot + callAmount > 0)
+              ? (double)callAmount / (double)(gs->pot + callAmount)
+              : 0.0;
+
+    //Aldrich won't risk calling with below 25% equity regardless of pot odds
+    threshold = (potOdds > 0.25) ? potOdds : 0.25;
 
     action.amount = 0;
     action.type   = BOT_ACTION_FOLD;
 
-    if (winRate < 0.25)
+    if (winRate < threshold)
     {
-        //bluff raise 25% of the time even on weak hands
-        if (rand() % 4 == 0)
+        //bluff raise 20% of the time to stay unpredictable
+        if (rand() % 5 == 0)
         {
             action.type   = BOT_ACTION_RAISE;
-            action.amount = 100;
+            action.amount = RAISE_OPTIONS[rand() % RAISE_COUNT];
         }
         return action;
     }
-    if (winRate < 0.50)
+    if (winRate < threshold + 0.15)
     {
         action.type = BOT_ACTION_CALL;
         return action;
     }
-    if (winRate < 0.70)
+    if (winRate < threshold + 0.30)
     {
         action.type   = BOT_ACTION_RAISE;
         action.amount = 50;
@@ -460,7 +509,7 @@ BotAction antsyDecide(const GameState *gs, int seat)
 
 /*---------------------------------*/
 
-BotAction BotDecide(BotProfile profile, const GameState *gs, int seat)
+BotAction BotDecide(BotProfile profile, const GameState *gs, int seat, int callAmount)
 {
     if (!botSeeded)
     {
@@ -471,8 +520,8 @@ BotAction BotDecide(BotProfile profile, const GameState *gs, int seat)
     switch (profile)
     {
         case BOT_ZOTTY:   return zottyDecide();
-        case BOT_ANITA:   return anitaDecide(gs, seat);
-        case BOT_ALDRICH: return aldrichDecide(gs, seat);
+        case BOT_ANITA:   return anitaDecide(gs, seat, callAmount);
+        case BOT_ALDRICH: return aldrichDecide(gs, seat, callAmount);
         case BOT_ANTSY:   return antsyDecide(gs, seat);
         default:          return zottyDecide();
     }

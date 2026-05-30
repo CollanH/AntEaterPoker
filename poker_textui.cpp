@@ -200,7 +200,7 @@ static int bettingRound(GameState *gs, int startSeat, int *currentBet, int playe
         }
         else
         {
-            ba = BotDecide(SEAT_BOT[seat], gs, seat);
+            ba = BotDecide(SEAT_BOT[seat], gs, seat, callAmt);
 
             if (ba.type == BOT_ACTION_FOLD && callAmt > 0)
             {
@@ -252,6 +252,40 @@ static int bettingRound(GameState *gs, int startSeat, int *currentBet, int playe
     return 1;
 }
 
+static const char *PROFILE_LABEL[] = {
+    "Zotty   (The Chaos)",
+    "Anita   (The Strategist)",
+    "Aldrich (The Expert)",
+    "Antsy   (The Gambler)"
+};
+
+static void selectBots(char seatNames[TOTAL_SEATS][32])
+{
+    int  seat;
+    int  pick;
+    char buf[64];
+
+    printf("\n  Bot profiles:\n");
+    printf("    (1) Zotty   — random chaos, bluffs constantly\n");
+    printf("    (2) Anita   — strategist, uses pot odds\n");
+    printf("    (3) Aldrich — expert, Monte Carlo simulation\n");
+    printf("    (4) Antsy   — gambler, always all-in\n\n");
+
+    for (seat = 1; seat < TOTAL_SEATS; seat++)
+    {
+        printf("  Seat %d profile (1-4, Enter=default %s): ",
+               seat, PROFILE_LABEL[SEAT_BOT[seat]]);
+        fflush(stdout);
+        fgets(buf, sizeof(buf), stdin);
+        pick = atoi(buf) - 1;
+        if (pick >= 0 && pick <= 3)
+        {
+            SEAT_BOT[seat] = (BotProfile)pick;
+            strncpy(seatNames[seat], PROFILE_LABEL[pick], 31);
+        }
+    }
+}
+
 int main()
 {
     GameState    gs;
@@ -269,32 +303,46 @@ int main()
     int          connected;
     int          humanIn;
     char         buf[64];
+    char         seatNames[TOTAL_SEATS][32];
     Card         pool[7];
     HandScore    hs;
 
+restart:
     memset(&gs, 0, sizeof(gs));
     gs.game_mode   = TEXASHOLDEM;
     gs.num_players = TOTAL_SEATS;
+
+    //reset default bot assignments
+    SEAT_BOT[0] = BOT_ZOTTY;
+    SEAT_BOT[1] = BOT_ANITA;
+    SEAT_BOT[2] = BOT_ALDRICH;
+    SEAT_BOT[3] = BOT_ANTSY;
+
+    for (i = 0; i < TOTAL_SEATS; i++)
+        strncpy(seatNames[i], PROFILE_LABEL[SEAT_BOT[i]], 31);
+    strncpy(seatNames[0], "You", 31);
+
+    printf("+=================================+\n");
+    printf("|   ANTEATER POKER -- TEXT UI     |\n");
+    printf("|   Texas Hold'em vs Bots         |\n");
+    printf("+=================================+\n");
+
+    selectBots(seatNames);
 
     for (i = 0; i < TOTAL_SEATS; i++)
     {
         gs.players[i].connected = 1;
         gs.players[i].points    = START_PTS;
         gs.players[i].seat      = i;
-        strncpy(gs.players[i].name, SEAT_NAME[i], 31);
+        strncpy(gs.players[i].name, seatNames[i], 31);
     }
 
     dealerSeat = 0;
     round      = 1;
 
-    printf("+=================================+\n");
-    printf("|   ANTEATER POKER -- TEXT UI     |\n");
-    printf("|   Texas Hold'em vs Bots         |\n");
-    printf("+=================================+\n");
-    printf("  Seat 0: You\n");
-    printf("  Seat 1: Anita   (The Strategist)\n");
-    printf("  Seat 2: Aldrich (The Expert / Monte Carlo)\n");
-    printf("  Seat 3: Antsy   (The Gambler)\n");
+    printf("\n  Seat 0: You\n");
+    for (i = 1; i < TOTAL_SEATS; i++)
+        printf("  Seat %d: %s\n", i, seatNames[i]);
     printf("  Starting pts: %d | Blinds: %d/%d\n\n",
            START_PTS, SMALL_BLIND, BIG_BLIND);
 
@@ -447,7 +495,13 @@ int main()
     printf("  FINAL STANDINGS\n");
     printf("=================================\n");
     for (i = 0; i < TOTAL_SEATS; i++)
-        printf("  %s: %d pts\n", SEAT_NAME[i], gs.players[i].points);
+        printf("  %s: %d pts\n", seatNames[i], gs.players[i].points);
+
+    printf("\nPlay again? (y/n): ");
+    fflush(stdout);
+    fgets(buf, sizeof(buf), stdin);
+    if (buf[0] == 'y' || buf[0] == 'Y')
+        goto restart;
 
     return 0;
 }

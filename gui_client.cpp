@@ -244,20 +244,20 @@ LoginUI *guiBuildLogin(Client *client) {
     ui->loginButton = gtk_button_new_with_label("Login");
     gtk_widget_set_name(ui->loginButton, "login-btn");
 
-    auto *cbdata = new loginData{ui,client}; 
-    g_signal_connect(ui->loginButton, "Clicked", G_CALLBACK(onLoginClicked), cbdata); 
-    gtk_box_pack_start(GTK_BOX(box), ui->loginButton, FALSE, FALSE, 6); 
+    auto *cbdata = new loginData{ui,client};
+    g_signal_connect(ui->loginButton, "Clicked", G_CALLBACK(onLoginClicked), cbdata);
+    gtk_box_pack_start(GTK_BOX(box), ui->loginButton, FALSE, FALSE, 6);
 
-    ui->spinner = gtk_spinner_new(); 
-    gtk_box_pack_start(GTK_BOX(box), ui->spinner, FALSE, FALSE, 0); 
+    ui->spinner = gtk_spinner_new();
+    gtk_box_pack_start(GTK_BOX(box), ui->spinner, FALSE, FALSE, 0);
 
-    gtk_widget_show_all(outer); 
-    gtk_widget_hide(ui->spinner); 
+    gtk_widget_show_all(outer);
+    gtk_widget_hide(ui->spinner);
 
-    gtk_stack_add_named(GTK_STACK(gStack), outer, "Login"); 
-    ui->window = outer; 
-    return ui; 
- 
+    gtk_stack_add_named(GTK_STACK(gStack), outer, "Login");
+    ui->window = outer;
+    return ui;
+
 }
 
 void guiShowError(LoginUI *ui, const char *message) {
