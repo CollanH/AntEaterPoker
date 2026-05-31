@@ -271,3 +271,4 @@ void guiServerKick(ServerUI *ui, int seat) {
     snprintf(msg, sizeof(msg), "status: player at seat %d was kicked.", seat + 1);
     gtk_label_set_text(GTK_LABEL(ui->statusLabel), msg);
 }
+

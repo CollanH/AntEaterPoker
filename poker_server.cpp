@@ -48,6 +48,15 @@ static gboolean poll_tick(gpointer data)
         }
     }
 
+    //send to clients
+    if (changed)
+    {
+        server.broadcast_game_state(); 
+
+        if (g_ui != nullptr)
+            guiServerUpdate(g_ui, &g_gs);
+    }
+
     if (changed && g_ui != nullptr)
     {
         guiServerUpdate(g_ui, &g_gs);

@@ -19,7 +19,7 @@ static const char *STYLES =
 
     ".card-face { background-color: #FFFFFF; border-radius: 6px;" 
     " border: 1px solid #BDBDBD; min-width: 52px; min-height: 72px;"
-    " padding: 4px; font-size: 13px; font-weight: bold; color #000000; }"
+    " padding: 4px; font-size: 13px; font-weight: bold; color: #000000; }"
 
     ".card-face.red { color: #CC0000;}"
 
@@ -177,22 +177,13 @@ static void onLoginClicked (GtkWidget * /*btn*/, gpointer data) {
 
     //sending username and email to server instead of username and password 
     std::string cmd = std::string("EVENT join:") + user + ":" + email; 
-    if(client && client ->sockfd >= 0) {
-        client ->send_line(cmd); 
-
-        std:: string resp; 
-        if(client->recv_line(resp) && resp == "ACK") {
-            gtk_spinner_stop(GTK_SPINNER(ui->spinner)); 
-            gtk_widget_hide(ui->spinner); 
-            guiModeSelect(gModeUI); 
-            return; 
-        }
-        guiShowError(ui, "Login failed. Check your username and UCI email."); 
-    } else {
-        gtk_spinner_stop(GTK_SPINNER(ui->spinner));
-        gtk_widget_hide(ui->spinner);
-        guiModeSelect(gModeUI); 
-    }
+    if(client && client->sockfd >= 0) {
+    client->send_line(cmd);
+    gtk_spinner_stop(GTK_SPINNER(ui->spinner));
+    gtk_widget_hide(ui->spinner);
+    // response will come via networkTick → handleServerMessage → guiModeSelect
+    return;
+}
 
     gtk_spinner_stop(GTK_SPINNER(ui->spinner));
     gtk_widget_hide(ui->spinner);
@@ -245,7 +236,7 @@ LoginUI *guiBuildLogin(Client *client) {
     gtk_widget_set_name(ui->loginButton, "login-btn");
 
     auto *cbdata = new loginData{ui,client}; 
-    g_signal_connect(ui->loginButton, "Clicked", G_CALLBACK(onLoginClicked), cbdata); 
+    g_signal_connect(ui->loginButton, "clicked", G_CALLBACK(onLoginClicked), cbdata); 
     gtk_box_pack_start(GTK_BOX(box), ui->loginButton, FALSE, FALSE, 6); 
 
     ui->spinner = gtk_spinner_new(); 
@@ -275,8 +266,6 @@ static void onModeSelected(GtkWidget * /*btn*/, gpointer data) {
             "TEXASHOLDEM", "ANTEATER_MODE", "OMAHA", "SEVENSTUD" }; 
     
         gClient->send_line(std::string("EVENT mode:") + modeNames[mode]); 
-        std::string ack; 
-        gClient->recv_line(ack); //acknowledged
     
         }
 
@@ -332,7 +321,6 @@ void guiModeSelect(GameModeUI */*ui*/) {
 static void onpvpClicked(GtkWidget * /*btn*/, gpointer /*data*/) {
     if (gClient && gClient->sockfd >= 0) {
         gClient->send_line("EVENT pvp"); 
-        std::string ack; gClient->recv_line(ack); 
 
     }
 
@@ -353,7 +341,6 @@ static void onDifficultyClicked(GtkWidget *btn, gpointer /*data*/) {
     
     if (gClient && gClient->sockfd >= 0) {
         gClient->send_line("EVENT pvai:" + diff); 
-        std:: string ack; gClient->recv_line(ack); 
     }
 
     //going to game screen for p v ai 
@@ -541,7 +528,6 @@ static void sendAction(GameUI *ui, const std::string &action, int amount = 0) {
 
     if(gClient && gClient->sockfd >= 0) {
         gClient->send_line(line); 
-        std::string ack; gClient->recv_line(ack); 
     }
 
     if (ui->onAction) 
@@ -579,7 +565,6 @@ static void onAddPointsClicked(GtkWidget *btn, gpointer data) {
 
     if (gClient && gClient->sockfd>= 0) {
         gClient->send_line("EVENT add_points"); 
-        std::string ack; gClient->recv_line(ack); 
     }
 }
 
@@ -862,7 +847,8 @@ void guiStartTimer(GameUI *ui, int seconds) {
 
 /////////////////////////guiclient in it ///////////////////////
 
-void guiClientInit(int argc, char **argv, Client *client) {
+void guiClientInit(int argc, char **argv, Client *client,
+                   GSourceFunc tickFunc, gpointer tickData) {
     gClient = client; 
     gtk_init(&argc, &argv); 
     loadStyles(); 
@@ -884,8 +870,21 @@ void guiClientInit(int argc, char **argv, Client *client) {
     gtk_widget_show_all(gWindow); 
     switchTo("Login"); 
 
+    if (tickFunc)
+        g_timeout_add(20, tickFunc, tickData);
+
     gtk_main(); 
 
     
+}
+
+GameUI* guiGetGameUI()
+{
+    return gGameUI;
+}
+
+void guiSwitchTo(const char *page)
+{
+    switchTo(page);
 }
 

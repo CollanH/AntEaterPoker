@@ -73,7 +73,8 @@ struct GameUI{
 };
 
 //function declarations
-void guiClientInit(int argc, char **argv, Client *client); 
+void guiClientInit(int argc, char **argv, Client *client, 
+                   GSourceFunc tickFunc, gpointer tickData);
 void guiRenderGame(GameUI *ui, const GameState *gs, int mySeat); 
 void guiEnableButtons(GameUI *ui, int canCheck, int currentBet); 
 void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon); 
@@ -82,6 +83,7 @@ void guiModeSelect(GameModeUI *ui);
 void guiGameType (SetupUI *ui); 
 void guiWaitRoom(WaitingRoomUI *ui); 
 void guiStartTimer(GameUI *ui, int seconds); 
+void guiSwitchTo(const char *page);
 
 //screen builders
 LoginUI *guiBuildLogin(Client *client);
@@ -89,5 +91,8 @@ GameModeUI *guiBuildModeSelect();
 SetupUI *guiBuildSetup(GameMode mode); 
 WaitingRoomUI *guiBuildWaitRoom(); 
 GameUI *guiBuildGame(Client *client); 
+GameUI* guiGetGameUI();
+
+
 #endif
  
