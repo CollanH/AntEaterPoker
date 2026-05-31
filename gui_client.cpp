@@ -110,7 +110,16 @@ static void loadStyles() {
 }
 
 //card rendering helpers
-static const char *rankStr (int rank) {
+
+static const char *rankToName (int rank) {
+    static const char *nums[] = {"", "ace", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "jack", "queen", "king", "joker"}; 
+    return (rank >= 1 && rankk <= 14) ? nums[rank] : ""; 
+}
+
+static const char *suitToName(int suit) {
+    static const char *nums[] = {"Spade", "Club", "Heart", "Diamond", "A"}; 
+}
+static const char *rankStr (int rank) { //for text rendering 
     static const char *rankNames[] = {
         "?","A","2","3","4","5","6","7","8","9","10","J","Q","K","🐜"
     }; 
@@ -123,10 +132,20 @@ static const char *suitStr (int suit) {
     return (suit >= 0 && suit <= 4) ? suits[suit] : "?";
 }
 
+
+//building card image
+static std::string cardImagePath(int rank, int suit) {
+    std::string path = "pokerCards/"; 
+    path += rankToName(rank); 
+    path += suitToName(suit); 
+    path += ".png"; 
+    return path; 
+}
+
 //gtk widget
 static GtkWidget *makeCard(int rank, int suit, bool faceDown) {
     GtkWidget *frame = gtk_frame_new(nullptr); 
-    gtk_widget_set_size_request(frame, 52, 72);
+    gtk_widget_set_size_request(frame, 72,100);
     GtkStyleContext *ctx = gtk_widget_get_style_context(frame);
     
     if (faceDown) {
@@ -134,6 +153,20 @@ static GtkWidget *makeCard(int rank, int suit, bool faceDown) {
         return frame; 
     }
 
+    //loading png image
+    std::string path = cardImagePath(rank,suit); 
+    if(g_file_test(path.c_str(), G_FILE_TEST_EXiSTS)) {
+        //scaling image to fit card size
+        GdkPixbuf *pix = gdk_pixbuf_new_from_file_at_scale(path.c_str(), 68, 96, TRUE, nullptr); 
+        if(pixbuf) {
+            GtkWidget *img = gtk_image_new_from_pixbuf(pixbuf); 
+            g_object_unref(pixbuf); 
+            gtk_style_context_add_class(ctx, "card-face"); 
+            gtk_container_add(GTK_CONTAINER(frame), img); 
+            return frame; 
+        }
+    }
+    //text rendering 
     gtk_style_context_add_class(ctx, "card-face"); 
     char text[32]; 
     std::snprintf(text, sizeof(text), "%s\n%s", rankStr(rank), suitStr(suit)); 
