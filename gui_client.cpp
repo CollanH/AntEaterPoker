@@ -157,9 +157,9 @@ static GtkWidget *makeCard(int rank, int suit, bool faceDown) {
     std::string path = cardImagePath(rank,suit); 
     if(g_file_test(path.c_str(), G_FILE_TEST_EXISTS)) {
         //scaling image to fit card size
-        GdkPixbuf *pix = gdk_pix_new_from_file_at_scale(path.c_str(), 68, 96, TRUE, nullptr); 
+        GdkPixbuf *pix = gdk_pixbuf_new_from_file_at_scale(path.c_str(), 68, 96, TRUE, nullptr); 
         if(pix) {
-            GtkWidget *img = gtk_image_new_from_pix(pix); 
+            GtkWidget *img = gtk_image_new_from_pixbuf(pix); 
             g_object_unref(pix); 
             gtk_style_context_add_class(ctx, "card-face"); 
             gtk_container_add(GTK_CONTAINER(frame), img); 
