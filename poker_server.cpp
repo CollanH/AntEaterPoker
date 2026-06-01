@@ -607,21 +607,25 @@ static gboolean poll_tick(gpointer data)
                 // waiting room timer expired — only start once, ignore duplicate fires
                 if (!g_game_active)
                 {
-                    added = 0;
-                    for (s = 0; s < MAX_PLAYERS && added < 3; s++)
+                    // fill empty seats with bots only if fewer than 2 humans joined
+                    if (g_gs.num_players < 2)
                     {
-                        if (!g_gs.players[s].connected)
+                        added = 0;
+                        for (s = 0; s < MAX_PLAYERS && added < 3; s++)
                         {
-                            g_is_bot[s]                  = true;
-                            g_bot_profile[s]             = BOT_ANITA;
-                            g_gs.players[s].connected    = 1;
-                            g_gs.players[s].seat         = s;
-                            g_gs.players[s].points       = 500;
-                            snprintf(g_gs.players[s].name,
-                                     sizeof(g_gs.players[s].name),
-                                     "Bot %d", s + 1);
-                            g_gs.num_players++;
-                            added++;
+                            if (!g_gs.players[s].connected)
+                            {
+                                g_is_bot[s]               = true;
+                                g_bot_profile[s]          = BOT_ANITA;
+                                g_gs.players[s].connected = 1;
+                                g_gs.players[s].seat      = s;
+                                g_gs.players[s].points    = 500;
+                                snprintf(g_gs.players[s].name,
+                                         sizeof(g_gs.players[s].name),
+                                         "Bot %d", s + 1);
+                                g_gs.num_players++;
+                                added++;
+                            }
                         }
                     }
                     server_start_game();

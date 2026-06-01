@@ -18,6 +18,9 @@ Usage:
   Start server:  bin/poker_server 10170
   Start client:  bin/poker_client crystalcove.eecs.uci.edu 10170
 
+  Note: If only one human joins PvP before the timer expires, the server
+  will automatically fill empty seats with bots so the game can always start.
+
   Team 17 assigned port range: 10170-10179
 
 To build from source, type "make".
