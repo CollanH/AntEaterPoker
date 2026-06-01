@@ -117,7 +117,8 @@ static const char *rankToName (int rank) {
 }
 
 static const char *suitToName(int suit) {
-    static const char *nums[] = {"Spade", "Club", "Heart", "Diamond", "A"}; 
+    static const char *nums[] = {"Spade", "Club", "Heart", "Diamond", "Anteater"};
+    return (suit >= 0 && suit <= 4) ? nums[suit] : "";
 }
 static const char *rankStr (int rank) { //for text rendering 
     static const char *rankNames[] = {

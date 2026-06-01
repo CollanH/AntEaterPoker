@@ -416,28 +416,36 @@ static gboolean poll_tick(gpointer data)
                 else if (modeName == "OMAHA")         g_pending_mode = OMAHA;
                 else if (modeName == "SEVENSTUD")     g_pending_mode = SEVENSTUD;
             }
+            else if (payload == "pvp")
+            {
+                // client entered PvP waiting room — rebroadcast so it can show seat names
+                changed = true;
+            }
             else if (payload == "pvp_start")
             {
-                // waiting room expired — fill remaining seats with Anita bots
-                added = 0;
-                for (s = 0; s < MAX_PLAYERS && added < 3; s++)
+                // waiting room timer expired — only start once, ignore duplicate fires
+                if (!g_game_active)
                 {
-                    if (!g_gs.players[s].connected)
+                    added = 0;
+                    for (s = 0; s < MAX_PLAYERS && added < 3; s++)
                     {
-                        g_is_bot[s]                  = true;
-                        g_bot_profile[s]             = BOT_ANITA;
-                        g_gs.players[s].connected    = 1;
-                        g_gs.players[s].seat         = s;
-                        g_gs.players[s].points       = 500;
-                        snprintf(g_gs.players[s].name,
-                                 sizeof(g_gs.players[s].name),
-                                 "Bot %d", s + 1);
-                        g_gs.num_players++;
-                        added++;
+                        if (!g_gs.players[s].connected)
+                        {
+                            g_is_bot[s]                  = true;
+                            g_bot_profile[s]             = BOT_ANITA;
+                            g_gs.players[s].connected    = 1;
+                            g_gs.players[s].seat         = s;
+                            g_gs.players[s].points       = 500;
+                            snprintf(g_gs.players[s].name,
+                                     sizeof(g_gs.players[s].name),
+                                     "Bot %d", s + 1);
+                            g_gs.num_players++;
+                            added++;
+                        }
                     }
+                    server_start_game();
+                    changed = false;
                 }
-                server_start_game();
-                changed = false;
             }
             else if (payload.rfind("pvai:", 0) == 0)
             {
