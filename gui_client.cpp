@@ -211,12 +211,12 @@ static void onLoginClicked (GtkWidget * /*btn*/, gpointer data) {
     //sending username and email to server instead of username and password 
     std::string cmd = std::string("EVENT join:") + user + ":" + email; 
     if(client && client->sockfd >= 0) {
-    client->send_line(cmd);
-    gtk_spinner_stop(GTK_SPINNER(ui->spinner));
-    gtk_widget_hide(ui->spinner);
-    // response will come via networkTick → handleServerMessage → guiModeSelect
-    return;
-}
+        client->send_line(cmd);
+        gtk_spinner_stop(GTK_SPINNER(ui->spinner));
+        gtk_widget_hide(ui->spinner);
+        guiModeSelect(gModeUI);
+        return;
+    }
 
     gtk_spinner_stop(GTK_SPINNER(ui->spinner));
     gtk_widget_hide(ui->spinner);
