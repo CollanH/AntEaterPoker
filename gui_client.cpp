@@ -447,12 +447,15 @@ static gboolean onWait(gpointer data) {
     std::snprintf(buf, sizeof(buf), "%d:%02d", ui -> secondsRemaining / 60, ui->secondsRemaining % 60); gtk_label_set_text(GTK_LABEL(ui->timerLabel), buf); 
 
     if (ui->secondsRemaining <= 0) {
-        ui->timersourceID = 0; 
+        ui->timersourceID = 0;
 
-        //timer expired
-        if(!gGameUI) gGameUI = guiBuildGame(gClient); 
-        switchTo("game"); 
-        return G_SOURCE_REMOVE; 
+        // tell server to fill remaining seats with bots and start
+        if (gClient && gClient->sockfd >= 0)
+            gClient->send_line("EVENT pvp_start");
+
+        if(!gGameUI) gGameUI = guiBuildGame(gClient);
+        switchTo("game");
+        return G_SOURCE_REMOVE;
     }
 
     return G_SOURCE_CONTINUE; 
@@ -769,26 +772,33 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
     gtk_label_set_text(GTK_LABEL(ui->potLabel), buf); 
 
 
+    // hide/show seat boxes — only show seats that are actually in the game
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        if (i < gs->num_players && gs->players[i].connected)
+            gtk_widget_show(ui->seatBoxes[i]);
+        else
+            gtk_widget_hide(ui->seatBoxes[i]);
+    }
+
     //perseat update
-    for (int i = 0; i <gs->num_players && i < MAX_PLAYERS; ++i) {
-        const Player &p = gs->players[i]; 
-        if (!p.connected) continue; 
-        
+    for (int i = 0; i < gs->num_players && i < MAX_PLAYERS; ++i) {
+        const Player &p = gs->players[i];
+        if (!p.connected) continue;
+
         gtk_label_set_text(GTK_LABEL(ui->seatNameLabels[i]), p.name);
-        std::snprintf(buf,sizeof(buf), "%d pts", p.points); 
-        gtk_label_set_text(GTK_LABEL(ui->seatPtsLabels[i]), buf); 
+        std::snprintf(buf,sizeof(buf), "%d pts", p.points);
+        gtk_label_set_text(GTK_LABEL(ui->seatPtsLabels[i]), buf);
 
-        bool showFaceUp = (i == mySeat); 
-        int cardsToShow = (p.hand_size < 2) ? p.hand_size : 2; 
-        for (int j = 0; j< cardsToShow; ++j ) {
-            GtkWidget *cardRow = gtk_widget_get_parent(ui->cardImages[i][j]); 
-            gtk_container_remove(GTK_CONTAINER(cardRow), GTK_WIDGET(ui->cardImages[i][j])); 
+        bool showFaceUp = (i == mySeat);
+        int cardsToShow = (p.hand_size < 2) ? p.hand_size : 2;
+        for (int j = 0; j < cardsToShow; ++j) {
+            GtkWidget *cardRow = gtk_widget_get_parent(ui->cardImages[i][j]);
+            gtk_container_remove(GTK_CONTAINER(cardRow), GTK_WIDGET(ui->cardImages[i][j]));
 
-            GtkWidget *newCard = makeCard(p.hand[j].rank, p.hand[j].suit, !showFaceUp); 
-            ui->cardImages[i][j] = newCard; 
-            gtk_box_pack_start(GTK_BOX(cardRow), GTK_WIDGET(newCard), gboolean(FALSE), gboolean(FALSE), guint(0)); 
-            gtk_widget_show(GTK_WIDGET(newCard)); 
-            
+            GtkWidget *newCard = makeCard(p.hand[j].rank, p.hand[j].suit, !showFaceUp);
+            ui->cardImages[i][j] = newCard;
+            gtk_box_pack_start(GTK_BOX(cardRow), GTK_WIDGET(newCard), gboolean(FALSE), gboolean(FALSE), guint(0));
+            gtk_widget_show(GTK_WIDGET(newCard));
         }
     }
 
