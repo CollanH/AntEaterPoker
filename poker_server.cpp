@@ -1,21 +1,29 @@
 #include "network.hpp"
 #include "game.h"
 #include "deck.hpp"
+#include "bot.h"
 #include "gui_server.hpp"
 #include <cstdlib>
 #include <cstring>
+#include <cstdio>
 #include <string>
 
 static Server    server(MAX_PLAYERS);
 static ServerUI *g_ui           = nullptr;
 static GameState g_gs;
 static GameMode  g_pending_mode = TEXASHOLDEM;
+static int       g_real_count   = 0;  // number of real TCP-connected players
+static bool      g_is_bot[MAX_PLAYERS];
+static BotProfile g_bot_profile[MAX_PLAYERS];
 
 int server_init(int port)
 {
-    memset(&g_gs, 0, sizeof(g_gs));
+    memset(&g_gs,         0, sizeof(g_gs));
+    memset(g_is_bot,      0, sizeof(g_is_bot));
+    memset(g_bot_profile, 0, sizeof(g_bot_profile));
     g_gs.phase     = PREFLOP;
     g_gs.game_mode = TEXASHOLDEM;
+    g_real_count   = 0;
     server.update_game_state(g_gs);
     return server.init(port) ? 0 : -1;
 }
@@ -69,18 +77,24 @@ static gboolean poll_tick(gpointer data)
     {
         if (events[i].type == "client_connected")
         {
-            int seat = g_gs.num_players;
-            g_gs.num_players = (int)server.client_count();
+            // assign the new real player to the next available non-bot seat
+            int seat = g_real_count;
             if (seat < MAX_PLAYERS)
             {
+                g_real_count++;
+                g_is_bot[seat]               = false;
                 g_gs.players[seat].connected = 1;
                 g_gs.players[seat].seat      = seat;
             }
+            g_gs.num_players = g_real_count;
             changed = true;
         }
         else if (events[i].type == "client_disconnected")
         {
-            g_gs.num_players = (int)server.client_count();
+            // mark the last real player as disconnected; shrink real count
+            if (g_real_count > 0)
+                g_real_count--;
+            g_gs.num_players = g_real_count;
             changed = true;
         }
         else if (events[i].type == "event")
@@ -89,14 +103,15 @@ static gboolean poll_tick(gpointer data)
 
             if (payload.rfind("join:", 0) == 0)
             {
-                // join:username:email — assign name to first unnamed connected seat
+                // join:username:email — assign name to first unnamed real seat
                 std::string rest  = payload.substr(5);
                 size_t      colon = rest.find(':');
                 std::string uname = (colon != std::string::npos)
                                     ? rest.substr(0, colon) : rest;
                 for (int s = 0; s < MAX_PLAYERS; s++)
                 {
-                    if (g_gs.players[s].connected && g_gs.players[s].name[0] == '\0')
+                    if (g_gs.players[s].connected && !g_is_bot[s]
+                        && g_gs.players[s].name[0] == '\0')
                     {
                         strncpy(g_gs.players[s].name, uname.c_str(),
                                 sizeof(g_gs.players[s].name) - 1);
@@ -112,6 +127,36 @@ static gboolean poll_tick(gpointer data)
                 else if (modeName == "ANTEATER_MODE") g_pending_mode = ANTEATER_MODE;
                 else if (modeName == "OMAHA")         g_pending_mode = OMAHA;
                 else if (modeName == "SEVENSTUD")     g_pending_mode = SEVENSTUD;
+            }
+            else if (payload.rfind("pvai:", 0) == 0)
+            {
+                // map difficulty to bot profile
+                std::string diff = payload.substr(5);
+                BotProfile profile;
+                if      (diff == "easy")   profile = BOT_ZOTTY;
+                else if (diff == "medium") profile = BOT_ANITA;
+                else                       profile = BOT_ALDRICH;
+
+                // fill up to 3 empty seats with bots
+                int added = 0;
+                for (int s = 0; s < MAX_PLAYERS && added < 3; s++)
+                {
+                    if (!g_gs.players[s].connected)
+                    {
+                        g_is_bot[s]                  = true;
+                        g_bot_profile[s]             = profile;
+                        g_gs.players[s].connected    = 1;
+                        g_gs.players[s].seat         = s;
+                        g_gs.players[s].points       = 500;
+                        snprintf(g_gs.players[s].name,
+                                 sizeof(g_gs.players[s].name),
+                                 "Bot %d", s + 1);
+                        g_gs.num_players++;
+                        added++;
+                    }
+                }
+                server_start_game();
+                changed = false;  // server_start_game already broadcasts
             }
         }
     }
