@@ -52,11 +52,14 @@ static const char *modeToString(GameMode m) {
     }
 }
 
+extern void server_start_game();
+
 // callback for start game button click
 static void onStartClicked(GtkWidget *widget, gpointer data) {
     ServerUI *ui = (ServerUI *)data;
-    gtk_label_set_text(GTK_LABEL(ui->statusLabel), "game has started!");
+    gtk_label_set_text(GTK_LABEL(ui->statusLabel), "status: dealing cards...");
     gtk_widget_set_sensitive(ui->startBtn, FALSE);
+    server_start_game();
 }
 
 // callback for shutdown button click

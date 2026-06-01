@@ -21,6 +21,9 @@ test:
 	./$(BINDIR)/test_game
 	$(CXX) -std=c++17 -Wall -o $(BINDIR)/test_bot $(SRCDIR)/test_bot.cpp $(SRCDIR)/game.cpp $(SRCDIR)/deck.cpp $(SRCDIR)/bot.cpp
 	./$(BINDIR)/test_bot
+	$(MAKE) test-comm
+
+test-comm:
 	$(CXX) -std=c++17 -Wall -pthread -o $(BINDIR)/poker_comm $(SRCDIR)/poker_comm.cpp $(SRCDIR)/network.cpp
 	./$(BINDIR)/poker_comm
 
@@ -33,7 +36,7 @@ test-gui:
 	timeout 2 ./$(BINDIR)/poker_server || true
 
 clean:
-	rm -f $(BINDIR)/poker_server $(BINDIR)/poker_client $(BINDIR)/test_game $(BINDIR)/poker_comm
+	rm -f $(BINDIR)/poker_server $(BINDIR)/poker_client $(BINDIR)/test_game $(BINDIR)/test_bot $(BINDIR)/poker_comm $(BINDIR)/poker_textui
 
 tar:
 	rm -rf $(HOME)/tmp_poker_build
@@ -43,9 +46,9 @@ tar:
 	cp Makefile $(PKGDIR)/src/
 	cp doc/Poker_UserManual.pdf doc/Poker_SoftwareSpec.pdf $(PKGDIR)/doc/
 	printf 'SRCDIR = src\ninclude src/Makefile\n' > $(PKGDIR)/Makefile
-	tar czf ../Poker_Alpha_src.tar.gz -C $(HOME)/tmp_poker_build poker/
+	tar czf ../Poker_Beta_src.tar.gz -C $(HOME)/tmp_poker_build poker/
 	rm -rf $(HOME)/tmp_poker_build
-	@echo "Created: ../Poker_Alpha_src.tar.gz"
+	@echo "Created: ../Poker_Beta_src.tar.gz"
 	@echo "Unpacks into: poker/"
 
 tar-bin:
@@ -55,7 +58,7 @@ tar-bin:
 	cp $(BINDIR)/poker_server $(PKGDIR)/bin/poker_server
 	cp $(BINDIR)/poker_client $(PKGDIR)/bin/poker_client
 	cp doc/Poker_UserManual.pdf $(PKGDIR)/doc/
-	tar czf ../Poker_Alpha.tar.gz -C $(HOME)/tmp_poker_build poker/
+	tar czf ../Poker_Beta.tar.gz -C $(HOME)/tmp_poker_build poker/
 	rm -rf $(HOME)/tmp_poker_build
-	@echo "Created: ../Poker_Alpha.tar.gz"
+	@echo "Created: ../Poker_Beta.tar.gz"
 	@echo "Unpacks into: poker/"

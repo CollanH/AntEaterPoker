@@ -566,6 +566,10 @@ std::string Server::serialize_game_state() const {
         json << "\"connected\":" << player.connected << ",";
         json << "\"folded\":" << player.folded << ",";
         json << "\"handSize\":" << player.hand_size;
+        for (int j = 0; j < player.hand_size && j < 7; ++j) {
+            json << ",\"h" << j << "r\":" << player.hand[j].rank;
+            json << ",\"h" << j << "s\":\"" << suit_to_string(player.hand[j].suit) << "\"";
+        }
         json << "}";
     }
 

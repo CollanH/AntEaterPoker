@@ -115,14 +115,17 @@ void PokerClientController::parseGameState(const std::string& msg, GameState& gs
                 pl.connected = pInt("connected");
                 pl.folded    = pInt("folded");
                 pl.hand_size = pInt("handSize");
+                for (int j = 0; j < pl.hand_size && j < 7; j++) {
+                    pl.hand[j].rank = pInt("h" + std::to_string(j) + "r");
+                    pl.hand[j].suit = parseSuit(pStr("h" + std::to_string(j) + "s"));
+                }
             }
             playersPos = objEnd + 1;
         }
     }
 }
 
-/
-// 20ns server clock polling tick
+// 20-second server clock polling tick
 gboolean PokerClientController::networkTickStatic(gpointer data)
 {
     return static_cast<PokerClientController*>(data)->networkTick();
