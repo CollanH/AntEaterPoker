@@ -839,8 +839,8 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
         GtkWidget *parent = gtk_widget_get_parent(GTK_WIDGET(old)); 
         GtkWidget *fresh = (i<numCommunity) ? makeCard(gs->community[i].rank, gs->community[i].suit, false) : makeCard(0,0,true); 
         gtk_container_remove(GTK_CONTAINER(parent), GTK_WIDGET(old)); 
-        gtk_box_pack_start(GTK_BOX(parent), GTK_WIDGET(fresh), (gboolean)FALSE, (gboolean)FALSE, (guint)0); 
-        gtk_widget_show(GTK_WIDGET(fresh)); 
+        gtk_box_pack_start(GTK_BOX(parent), GTK_WIDGET(fresh), (gboolean)FALSE, (gboolean)FALSE, (guint)0);
+        gtk_widget_show_all(GTK_WIDGET(fresh));
     }
 
     g_list_free(children); 

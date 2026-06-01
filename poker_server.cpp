@@ -23,6 +23,7 @@ static int  g_current_bet          = 0;      // chips needed to call
 static int  g_player_bets[MAX_PLAYERS];      // chips each player put in this round
 static bool g_acted[MAX_PLAYERS];            // has player acted this betting round?
 static int  g_bot_delay            = 0;      // poll ticks before next bot action (~100ms each)
+static int  g_newround_delay       = 0;      // ticks after showdown before next round auto-starts
 
 /* -------- Game Loop Helpers -------- */
 
@@ -195,12 +196,30 @@ static void serverNextPhase(void)
 
     if (g_gs.phase == SHOWDOWN)
     {
+        int               pot_before;
+        std::vector<int>  fds;
+        char              win_msg[128];
+        int               f;
+
+        pot_before    = g_gs.pot;
         winner        = determine_winner(&g_gs);
         g_game_active = false;
-        fprintf(stderr, "[SHOWDOWN] winner: seat %d\n", winner);
+
+        fprintf(stderr, "[SHOWDOWN] winner: seat %d  pot was %d\n", winner, pot_before);
+
         server.update_game_state(g_gs);
         server.broadcast_game_state();
+
+        // tell every client who won
+        snprintf(win_msg, sizeof(win_msg), "WIN:%s:%d",
+                 g_gs.players[winner].name, pot_before);
+        fds = server.client_fds();
+        for (f = 0; f < (int)fds.size(); f++)
+            server.send_line_to(fds[f], win_msg);
+
         if (g_ui) guiServerUpdate(g_ui, &g_gs);
+
+        g_newround_delay = 50;  // 5 seconds at 100ms ticks
         return;
     }
 
@@ -248,6 +267,93 @@ static void serverAdvanceTurn(void)
     if (g_ui) guiServerUpdate(g_ui, &g_gs);
 
     serverNotifyTurn();
+}
+
+// starts a fresh hand with existing players — no bot re-filling, rotates dealer
+static void server_new_round(void)
+{
+    int i;
+    int sb;
+    int bb;
+
+    // rotate dealer
+    g_gs.dealer_seat = (g_gs.dealer_seat + 1) % g_gs.num_players;
+
+    // reset per-player round state
+    for (i = 0; i < MAX_PLAYERS; i++)
+    {
+        g_gs.players[i].folded    = 0;
+        g_gs.players[i].hand_size = 0;
+        // kick out players who busted
+        if (g_gs.players[i].connected && g_gs.players[i].points == 0)
+        {
+            // bots auto-restake; humans stay and can use the +10 Points button
+            if (g_is_bot[i])
+                g_gs.players[i].points = 500;
+        }
+    }
+
+    // clear community cards and pot
+    memset(g_gs.community, 0, sizeof(g_gs.community));
+    g_gs.pot = 0;
+
+    // deal fresh hand
+    {
+        DeckManager deck(g_gs);
+        deck.initDeck(g_gs.game_mode);
+        deck.shuffleDeck();
+        deck.dealHoleCards();
+    }
+
+    // set blind/action seats relative to new dealer
+    g_gs.phase            = PREFLOP;
+    g_gs.small_blind_seat = (g_gs.dealer_seat + 1) % g_gs.num_players;
+    g_gs.big_blind_seat   = (g_gs.dealer_seat + 2) % g_gs.num_players;
+    g_gs.current_seat     = (g_gs.dealer_seat + 3) % g_gs.num_players;
+
+    // reset betting state
+    memset(g_player_bets, 0, sizeof(g_player_bets));
+    memset(g_acted,       0, sizeof(g_acted));
+    g_current_bet  = 0;
+    g_bot_delay    = 0;
+
+    // post blinds
+    sb = g_gs.small_blind_seat;
+    bb = g_gs.big_blind_seat;
+
+    if (g_gs.players[sb].points >= 5)
+    {
+        g_gs.players[sb].points -= 5;
+        g_player_bets[sb]        = 5;
+        g_gs.pot                += 5;
+    }
+    if (g_gs.players[bb].points >= 10)
+    {
+        g_gs.players[bb].points -= 10;
+        g_player_bets[bb]        = 10;
+        g_gs.pot                += 10;
+    }
+    g_current_bet  = 10;
+    g_acted[sb]    = true;
+    g_acted[bb]    = true;
+    g_game_active  = true;
+
+    server.update_game_state(g_gs);
+    server.broadcast_game_state();
+
+    // force clients to game screen and notify first player
+    {
+        std::vector<int> fds = server.client_fds();
+        int              f;
+        for (f = 0; f < (int)fds.size(); f++)
+            server.send_line_to(fds[f], "GO");
+    }
+
+    if (g_ui) guiServerUpdate(g_ui, &g_gs);
+    serverNotifyTurn();
+
+    fprintf(stderr, "[ROUND] new round — dealer=%d sb=%d bb=%d\n",
+            g_gs.dealer_seat, sb, bb);
 }
 
 /* -------- Server Init -------- */
@@ -391,6 +497,14 @@ static gboolean poll_tick(gpointer data)
 
     (void)data;
     changed = false;
+
+    // new-round countdown after showdown
+    if (g_newround_delay > 0)
+    {
+        g_newround_delay--;
+        if (g_newround_delay == 0)
+            server_new_round();
+    }
 
     server.poll_once(0);
     events = server.drain_events();

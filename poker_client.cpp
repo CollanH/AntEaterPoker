@@ -168,6 +168,17 @@ void PokerClientController::handleServerMessage(const std::string& msg)
     else if (msg.rfind("SEAT ", 0) == 0) {
         try { mySeat = std::stoi(msg.substr(5)); } catch (...) { mySeat = 0; }
     }
+    else if (msg.rfind("WIN:", 0) == 0) {
+        // WIN:<name>:<points>
+        std::string rest  = msg.substr(4);
+        size_t      colon = rest.find(':');
+        std::string name  = (colon != std::string::npos) ? rest.substr(0, colon) : rest;
+        int         pts   = 0;
+        if (colon != std::string::npos)
+            try { pts = std::stoi(rest.substr(colon + 1)); } catch (...) {}
+        GameUI *ui = guiGetGameUI();
+        if (ui) guiShowWin(ui, name.c_str(), pts);
+    }
     else if (msg == "GO") {
         // server started the game — switch to game screen immediately
         GameUI *ui = guiGetGameUI();
