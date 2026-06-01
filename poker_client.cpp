@@ -62,19 +62,29 @@ void PokerClientController::parseGameState(const std::string& msg, GameState& gs
     if (commPos != std::string::npos) {
         commPos += 13;
         for (int i = 0; i < 5; i++) {
-            size_t rankPos = json.find("\"rank\":", commPos);
-            size_t suitPos = json.find("\"suit\":\"", commPos);
-            size_t nextObj = json.find('{', commPos + 1);
-            if (rankPos == std::string::npos) break;
-            if (nextObj != std::string::npos && rankPos > nextObj) break;
-            try { gs.community[i].rank = std::stoi(json.substr(rankPos + 7)); }
-            catch (...) {}
-            if (suitPos != std::string::npos) {
-                size_t sEnd = json.find('"', suitPos + 8);
-                gs.community[i].suit = parseSuit(
-                    json.substr(suitPos + 8, sEnd - (suitPos + 8)));
-            }
-            commPos = json.find('}', rankPos) + 1;
+            size_t objStart = json.find('{', commPos);
+            size_t objEnd   = json.find('}', objStart);
+            if (objStart == std::string::npos || objEnd == std::string::npos) break;
+            std::string obj = json.substr(objStart, objEnd - objStart + 1);
+
+            auto pInt = [&](const std::string& k) -> int {
+                const std::string s = "\"" + k + "\":";
+                size_t p = obj.find(s);
+                if (p == std::string::npos) return 0;
+                try { return std::stoi(obj.substr(p + s.size())); } catch (...) { return 0; }
+            };
+            auto pStr = [&](const std::string& k) -> std::string {
+                const std::string s = "\"" + k + "\":\"";
+                size_t p = obj.find(s);
+                if (p == std::string::npos) return "";
+                p += s.size();
+                size_t e = obj.find('"', p);
+                return (e == std::string::npos) ? "" : obj.substr(p, e - p);
+            };
+
+            gs.community[i].rank = pInt("rank");
+            gs.community[i].suit = parseSuit(pStr("suit"));
+            commPos = objEnd + 1;
         }
     }
 
@@ -180,9 +190,12 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         if (ui) guiShowWin(ui, name.c_str(), pts);
     }
     else if (msg == "GO") {
-        // server started the game — switch to game screen immediately
         GameUI *ui = guiGetGameUI();
         if (!ui) ui = guiBuildGame(&cl);
+        if (ui) {
+            gtk_widget_hide(ui->winnerOverlay);
+            guiEnableButtons(ui, 0, 0);  // disable all action buttons until TURN arrives
+        }
         guiSwitchTo("game");
     }
     else if (msg.rfind("TURN:", 0) == 0) {

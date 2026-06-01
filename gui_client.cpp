@@ -811,7 +811,7 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
         std::snprintf(buf,sizeof(buf), "%d pts", p.points);
         gtk_label_set_text(GTK_LABEL(ui->seatPtsLabels[i]), buf);
 
-        bool showFaceUp = (i == mySeat);
+        bool showFaceUp = (i == mySeat) || (gs->phase == SHOWDOWN && !p.folded);
         int cardsToShow = (p.hand_size < 2) ? p.hand_size : 2;
         for (int j = 0; j < cardsToShow; ++j) {
             if (!ui->cardImages[i][j]) continue;
@@ -866,11 +866,10 @@ void guiEnableButtons(GameUI *ui, int canCheck, int currentBet) {
 void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon) {
     if (!ui) return; 
     char buf[128]; 
-    std::snprintf(buf,sizeof(buf), "%s wind + %d Ants!", winnerName, pointsWon); 
-    gtk_label_set_text(GTK_LABEL(ui->winnerLabel), buf); 
-    gtk_widget_show(ui->winnerOverlay); 
-    disableActionBtn(ui); 
-    //////TODO: cards face up 
+    std::snprintf(buf, sizeof(buf), "%s wins %d pts!", winnerName, pointsWon);
+    gtk_label_set_text(GTK_LABEL(ui->winnerLabel), buf);
+    gtk_widget_show(ui->winnerOverlay);
+    disableActionBtn(ui);
 }
 
 

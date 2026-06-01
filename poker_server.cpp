@@ -25,6 +25,9 @@ static bool g_acted[MAX_PLAYERS];            // has player acted this betting ro
 static int  g_bot_delay            = 0;      // poll ticks before next bot action (~100ms each)
 static int  g_newround_delay       = 0;      // ticks after showdown before next round auto-starts
 
+/* -------- Forward Declarations -------- */
+static void serverNotifyTurn(void);
+
 /* -------- Game Loop Helpers -------- */
 
 // returns number of non-folded connected players
@@ -229,6 +232,9 @@ static void serverNextPhase(void)
     server.update_game_state(g_gs);
     server.broadcast_game_state();
     if (g_ui) guiServerUpdate(g_ui, &g_gs);
+
+    // if first to act is human, notify them — bots are handled by poll_tick
+    serverNotifyTurn();
 }
 
 // notifies the current human player it is their turn
@@ -275,6 +281,13 @@ static void server_new_round(void)
     int i;
     int sb;
     int bb;
+
+    if (g_gs.num_players < 2)
+    {
+        fprintf(stderr, "[ROUND] not enough players (%d) — waiting for more\n",
+                g_gs.num_players);
+        return;
+    }
 
     // rotate dealer
     g_gs.dealer_seat = (g_gs.dealer_seat + 1) % g_gs.num_players;
@@ -527,7 +540,7 @@ static gboolean poll_tick(gpointer data)
         }
         else if (events[i].type == "client_disconnected")
         {
-            // auto-fold if mid-game
+            // auto-fold the disconnected human player if mid-game
             for (s = 0; s < MAX_PLAYERS; s++)
             {
                 if (!g_is_bot[s] && g_seat_fd[s] == events[i].client_fd)
@@ -536,11 +549,17 @@ static gboolean poll_tick(gpointer data)
                         g_gs.players[s].folded = 1;
                     g_gs.players[s].connected = 0;
                     g_seat_fd[s]              = -1;
+                    if (g_real_count > 0) g_real_count--;
                     break;
                 }
             }
-            if (g_real_count > 0) g_real_count--;
-            g_gs.num_players = g_real_count;
+            // count all connected players (real + bots) to preserve num_players
+            {
+                int total = 0;
+                for (s = 0; s < MAX_PLAYERS; s++)
+                    if (g_gs.players[s].connected) total++;
+                g_gs.num_players = total;
+            }
             changed = true;
 
             if (g_game_active && serverActiveCount() <= 1)
