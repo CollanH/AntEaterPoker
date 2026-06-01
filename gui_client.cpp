@@ -822,7 +822,7 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
             GtkWidget *newCard = makeCard(p.hand[j].rank, p.hand[j].suit, !showFaceUp);
             ui->cardImages[i][j] = newCard;
             gtk_box_pack_start(GTK_BOX(cardRow), GTK_WIDGET(newCard), gboolean(FALSE), gboolean(FALSE), guint(0));
-            gtk_widget_show(GTK_WIDGET(newCard));
+            gtk_widget_show_all(GTK_WIDGET(newCard));
         }
     }
 

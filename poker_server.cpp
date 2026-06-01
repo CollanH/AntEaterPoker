@@ -212,6 +212,24 @@ static void serverNextPhase(void)
     if (g_ui) guiServerUpdate(g_ui, &g_gs);
 }
 
+// notifies the current human player it is their turn
+static void serverNotifyTurn(void)
+{
+    int  seat;
+    int  call_amt;
+    char msg[64];
+
+    seat = g_gs.current_seat;
+    if (g_is_bot[seat]) return;
+    if (g_seat_fd[seat] < 0) return;
+
+    call_amt = g_current_bet - g_player_bets[seat];
+    if (call_amt < 0) call_amt = 0;
+
+    snprintf(msg, sizeof(msg), "TURN:%d", call_amt);
+    server.send_line_to(g_seat_fd[seat], msg);
+}
+
 // moves to next player; if round is over advances the phase
 static void serverAdvanceTurn(void)
 {
@@ -228,6 +246,8 @@ static void serverAdvanceTurn(void)
     server.update_game_state(g_gs);
     server.broadcast_game_state();
     if (g_ui) guiServerUpdate(g_ui, &g_gs);
+
+    serverNotifyTurn();
 }
 
 /* -------- Server Init -------- */
@@ -255,11 +275,32 @@ int server_init(int port)
 // called by Start Game button or auto-triggered by pvai/pvp_start events
 void server_start_game(void)
 {
-    int i;
-    int sb;
-    int bb;
+    int                 i;
+    int                 sb;
+    int                 bb;
+    int                 added;
+    std::vector<int>    fds;
 
     g_gs.game_mode = g_pending_mode;
+
+    // fill any empty seats with Anita bots (up to 3) so there's always a game
+    added = 0;
+    for (i = 0; i < MAX_PLAYERS && added < 3; i++)
+    {
+        if (!g_gs.players[i].connected)
+        {
+            g_is_bot[i]                  = true;
+            g_bot_profile[i]             = BOT_ANITA;
+            g_gs.players[i].connected    = 1;
+            g_gs.players[i].seat         = i;
+            g_gs.players[i].points       = 500;
+            snprintf(g_gs.players[i].name,
+                     sizeof(g_gs.players[i].name),
+                     "Bot %d", i + 1);
+            g_gs.num_players++;
+            added++;
+        }
+    }
 
     // give every connected player 500 starting points if they have none
     for (i = 0; i < MAX_PLAYERS; i++)
@@ -316,8 +357,15 @@ void server_start_game(void)
     server.update_game_state(g_gs);
     server.broadcast_game_state();
 
+    // force all clients to the game screen immediately
+    fds = server.client_fds();
+    for (i = 0; i < (int)fds.size(); i++)
+        server.send_line_to(fds[i], "GO");
+
     if (g_ui != nullptr)
         guiServerUpdate(g_ui, &g_gs);
+
+    serverNotifyTurn();
 
     fprintf(stderr, "[GAME] started — mode=%d players=%d pot=%d\n",
             g_gs.game_mode, g_gs.num_players, g_gs.pot);
