@@ -165,6 +165,22 @@ bool Client::init(const int port, const char* servaddr) {
     }
 
     freeaddrinfo(res);
+    read_buffer_.clear();
+    return true;
+}
+
+bool Client::is_connected() const {
+    return sockfd >= 0;
+}
+
+bool Client::extract_buffered_line(std::string& line) const {
+    const size_t newline_pos = read_buffer_.find('\n');
+    if (newline_pos == std::string::npos) {
+        return false;
+    }
+
+    line = trim_line(read_buffer_.substr(0, newline_pos));
+    read_buffer_.erase(0, newline_pos + 1);
     return true;
 }
 
@@ -182,24 +198,65 @@ bool Client::send_line(const std::string& line) const {
 bool Client::recv_line(std::string& line) const {
     line.clear();
 
+    if (extract_buffered_line(line)) {
+        return true;
+    }
+
     if (sockfd < 0) {
         return false;
     }
 
-    char ch = '\0';
     while (true) {
-        const ssize_t received = recv(sockfd, &ch, 1, 0);
+        char buffer[kReadBufferSize];
+        const ssize_t received = recv(sockfd, buffer, sizeof(buffer), 0);
         if (received <= 0) {
             return false;
         }
 
-        if (ch == '\n') {
-            line = trim_line(line);
+        read_buffer_.append(buffer, static_cast<size_t>(received));
+        if (extract_buffered_line(line)) {
             return true;
         }
-
-        line.push_back(ch);
     }
+}
+
+bool Client::poll_line(std::string& line, const int timeout_ms) const {
+    line.clear();
+
+    if (extract_buffered_line(line)) {
+        return true;
+    }
+
+    if (sockfd < 0) {
+        return false;
+    }
+
+    fd_set readfds;
+    FD_ZERO(&readfds);
+    FD_SET(sockfd, &readfds);
+
+    timeval timeout{};
+    timeout.tv_sec = timeout_ms / 1000;
+    timeout.tv_usec = (timeout_ms % 1000) * 1000;
+
+    const int ready = select(sockfd + 1,
+                             &readfds,
+                             nullptr,
+                             nullptr,
+                             &timeout);
+
+    if (ready <= 0) {
+        return false;
+    }
+
+    char buffer[kReadBufferSize];
+    const ssize_t received = recv(sockfd, buffer, sizeof(buffer), 0);
+    if (received <= 0) {
+        return false;
+    }
+
+    read_buffer_.append(buffer, static_cast<size_t>(received));
+    return extract_buffered_line(line);
 }
 
 // Close the client socket and invalidate the handle locally.
@@ -209,6 +266,7 @@ void Client::stop() {
 		close(sockfd);
 		sockfd = -1;
 	}
+    read_buffer_.clear();
 }
 
 Server::Server() : Server(5) {}

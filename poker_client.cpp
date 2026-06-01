@@ -3,12 +3,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <sys/select.h> 
 
 PokerClientController* gController = nullptr;
 
 
-//parsing json gamestate to send to gui
+// parsing json gamestate to send to gui
 void PokerClientController::parseGameState(const std::string& msg, GameState& gs)
 {
     memset(&gs, 0, sizeof(gs));
@@ -141,30 +140,21 @@ gboolean PokerClientController::networkTickStatic(gpointer data)
     return static_cast<PokerClientController*>(data)->networkTick();
 }
 
-//uses select to check if server sent msg
+// Use the network module's non-blocking line poller instead of touching the
+// socket directly from the GTK loop.
 gboolean PokerClientController::networkTick()
 {
-    if (cl.sockfd < 0)
+    if (!cl.is_connected())
         return G_SOURCE_CONTINUE;
 
-    // check if data is available without blocking
-    fd_set fds;
-    FD_ZERO(&fds);
-    FD_SET(cl.sockfd, &fds);
-    struct timeval tv = {0, 0};  // zero timeout — return immediately
-
-    if (select(cl.sockfd + 1, &fds, nullptr, nullptr, &tv) <= 0)
-        return G_SOURCE_CONTINUE;  // no data ready, don't block
-
-    // data IS ready, recv_line won't block
     std::string msg;
-    if (cl.recv_line(msg))
+    if (cl.poll_line(msg, 0))
         handleServerMessage(msg);
 
     return G_SOURCE_CONTINUE;
 }
 
-// server message handler 
+// server message handler
 void PokerClientController::handleServerMessage(const std::string& msg)
 {
     printf("[SERVER] %s\n", msg.c_str());
@@ -214,7 +204,7 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         // update waiting room seat labels if we haven't started the game yet
         guiUpdateWaitRoom(&gs);
 
-        // always use the GUI-global game UI — never build a second one
+        // always use the GUI-global game UI - never build a second one
         GameUI *ui = guiGetGameUI();
         if (!ui)
             ui = guiBuildGame(&cl);
@@ -224,7 +214,7 @@ void PokerClientController::handleServerMessage(const std::string& msg)
     }
 }
 
-//send action to server
+// send action to server
 void PokerClientController::sendAction(const std::string& action, int amount)
 {
     std::string msg = "EVENT action:" + action;
@@ -233,7 +223,7 @@ void PokerClientController::sendAction(const std::string& action, int amount)
     cl.send_line(msg);
 }
 
-// init,connect, build GUI, then loop
+// init, connect, build GUI, then loop
 bool PokerClientController::init(const char* host, int port, int argc, char** argv)
 {
     if (!cl.init(port, host))

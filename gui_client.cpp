@@ -95,6 +95,10 @@ static GameUI        *gGameUI     = nullptr;
 static Client        *gClient      = nullptr;  // shared network client
 
 //helpers
+static bool clientIsConnected(const Client *client) {
+    return client != nullptr && client->is_connected();
+}
+
 static void switchTo(const char *page) {
     if (gStack) gtk_stack_set_visible_child_name(GTK_STACK(gStack), page); 
 }
@@ -211,7 +215,7 @@ static void onLoginClicked (GtkWidget * /*btn*/, gpointer data) {
 
     //sending username and email to server instead of username and password 
     std::string cmd = std::string("EVENT join:") + user + ":" + email; 
-    if(client && client->sockfd >= 0) {
+    if (clientIsConnected(client)) {
         client->send_line(cmd);
         gtk_spinner_stop(GTK_SPINNER(ui->spinner));
         gtk_widget_hide(ui->spinner);
@@ -295,7 +299,7 @@ static void onModeSelected(GtkWidget * /*btn*/, gpointer data) {
     auto mode = static_cast<GameMode>(reinterpret_cast<gintptr>(data)); 
 
     //notifying server of event 
-    if(gClient && gClient->sockfd >= 0) {
+    if (clientIsConnected(gClient)) {
         static const char *modeNames[] = {
             "TEXASHOLDEM", "ANTEATER_MODE", "OMAHA", "SEVENSTUD" }; 
     
@@ -353,7 +357,7 @@ void guiModeSelect(GameModeUI */*ui*/) {
 
 ///////////////////pvp and pvAI screen ////////////////
 static void onpvpClicked(GtkWidget * /*btn*/, gpointer /*data*/) {
-    if (gClient && gClient->sockfd >= 0) {
+    if (clientIsConnected(gClient)) {
         gClient->send_line("EVENT pvp"); 
 
     }
@@ -373,7 +377,7 @@ static void onDifficultyClicked(GtkWidget *btn, gpointer /*data*/) {
     if (std::strstr(label, "Medium")) diff = "medium";
     else if (std::strstr(label, "Hard")) diff = "hard";
     
-    if (gClient && gClient->sockfd >= 0) {
+    if (clientIsConnected(gClient)) {
         gClient->send_line("EVENT pvai:" + diff); 
     }
 
@@ -451,7 +455,7 @@ static gboolean onWait(gpointer data) {
         ui->timersourceID = 0;
 
         // tell server to fill remaining seats with bots and start
-        if (gClient && gClient->sockfd >= 0)
+        if (clientIsConnected(gClient))
             gClient->send_line("EVENT pvp_start");
 
         if(!gGameUI) gGameUI = guiBuildGame(gClient);
@@ -584,7 +588,7 @@ static void sendAction(GameUI *ui, const std::string &action, int amount = 0) {
         line+= ":" + std::to_string(amount); 
     }
 
-    if(gClient && gClient->sockfd >= 0) {
+    if (clientIsConnected(gClient)) {
         gClient->send_line(line); 
     }
 
@@ -621,7 +625,7 @@ static void onAddPointsClicked(GtkWidget *btn, gpointer data) {
     if (ui->addPointsCount>=3)
         gtk_widget_set_sensitive(btn,FALSE); 
 
-    if (gClient && gClient->sockfd>= 0) {
+    if (clientIsConnected(gClient)) {
         gClient->send_line("EVENT add_points"); 
     }
 }

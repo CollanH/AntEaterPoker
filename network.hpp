@@ -19,12 +19,11 @@
 
 class Client {
 public:
-	// Connected socket for this client instance.
-    int sockfd = -1;
-    int uid = -1;
-
     // Open a TCP connection to the poker server.
 	bool init(const int port, const char* servaddr);
+
+    // True when this client still has an open socket to the server.
+    bool is_connected() const;
 
     // Send one newline-terminated protocol command, for example:
     // GET_STATE, BROADCAST_STATE, or EVENT bet:25
@@ -32,7 +31,19 @@ public:
 
     // Read one newline-terminated response from the server.
     bool recv_line(std::string& line) const;
+
+    // Poll for one full newline-terminated response without exposing
+    // socket details to higher-level modules.
+    bool poll_line(std::string& line, int timeout_ms = 0) const;
 	void stop();
+
+private:
+    // Connected socket for this client instance.
+    int sockfd = -1;
+    int uid = -1;
+    mutable std::string read_buffer_;
+
+    bool extract_buffered_line(std::string& line) const;
 };
 
 struct ServerEvent {
@@ -52,9 +63,6 @@ class Server {
 public:
 	Server();
 	explicit Server(int max_players);
-
-	// Listening socket that accepts new inbound client connections.
-	int sockfd = -1;
 
     // Start listening on the given port.
 	bool init(const int port);
@@ -90,8 +98,6 @@ public:
     std::vector<int> client_fds() const;
     size_t client_count() const;
 
-	int max_players;
-
 private:
     struct ClientConnection {
         int sockfd = -1;
@@ -103,6 +109,8 @@ private:
     };
 
     bool running_ = false;
+    int sockfd = -1;
+    int max_players;
     std::vector<ClientConnection> clients_;
     std::deque<ServerEvent> events_;
     GameState game_state_{};
