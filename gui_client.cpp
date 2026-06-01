@@ -112,20 +112,20 @@ static void loadStyles() {
 //card rendering helpers
 
 static const char *rankToName (int rank) {
-    static const char *nums[] = {"", "ace", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "jack", "queen", "king", "joker"}; 
-    return (rank >= 1 && rank <= 14) ? nums[rank] : ""; 
+    static const char *nums[] = {"", "ace", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "jack", "queen", "king", "joker", "joker"};
+    return (rank >= 1 && rank <= 15) ? nums[rank] : "";
 }
 
 static const char *suitToName(int suit) {
     static const char *nums[] = {"Spade", "Club", "Heart", "Diamond", "Anteater"};
     return (suit >= 0 && suit <= 4) ? nums[suit] : "";
 }
-static const char *rankStr (int rank) { //for text rendering 
+static const char *rankStr (int rank) { //for text rendering
     static const char *rankNames[] = {
-        "?","A","2","3","4","5","6","7","8","9","10","J","Q","K","🐜"
-    }; 
+        "?","A","2","3","4","5","6","7","8","9","10","J","Q","K","🐜","🐜"
+    };
 
-    return (rank >= 1 && rank <= 14) ? rankNames[rank] : "?"; 
+    return (rank >= 1 && rank <= 15) ? rankNames[rank] : "?";
 }
 
 static const char *suitStr (int suit) {

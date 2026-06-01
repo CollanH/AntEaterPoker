@@ -27,11 +27,11 @@ HandScore eval_five(Card cards[5], GameMode mode)
     bool isRoyal;
     std::vector<int> fours, threes, twos, ones;
 
-    // Joker (rank 14) treated as Ace of Anteater suit
+    // Jokers (rank 14 or 15) treated as Ace of Anteater suit
     for (i = 0; i < 5; i++)
     {
         hand[i] = cards[i];
-        if (hand[i].rank == 14)
+        if (hand[i].rank >= 14)
         {
             hand[i].rank = 1;
             hand[i].suit = ANTEATER;
