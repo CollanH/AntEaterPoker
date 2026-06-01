@@ -506,9 +506,30 @@ WaitingRoomUI *guiBuildWaitRoom() {
 }    
 
 void guiWaitRoom(WaitingRoomUI *ui) {
-    switchTo("wait-room"); 
-    if(ui->timersourceID== 0)
-        ui->timersourceID = g_timeout_add(1000, onWait,ui); 
+    switchTo("wait-room");
+    if(ui->timersourceID == 0)
+        ui->timersourceID = g_timeout_add(1000, onWait, ui);
+}
+
+// updates waiting room seat labels when a STATE arrives mid-wait
+void guiUpdateWaitRoom(const GameState *gs) {
+    int  i;
+    char buf[64];
+
+    if (!gWaitUI || !gs) return;
+
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        if (gs->players[i].connected && gs->players[i].name[0] != '\0') {
+            std::snprintf(buf, sizeof(buf), "%s  (%d pts)",
+                          gs->players[i].name, gs->players[i].points);
+            gtk_label_set_text(GTK_LABEL(gWaitUI->seatLabels[i]), buf);
+        } else {
+            gtk_label_set_text(GTK_LABEL(gWaitUI->seatLabels[i]), "— waiting —");
+        }
+    }
+
+    std::snprintf(buf, sizeof(buf), "%d / %d players joined", gs->num_players, MAX_PLAYERS);
+    gtk_label_set_text(GTK_LABEL(gWaitUI->statusLabel), buf);
 }
 
 
@@ -745,10 +766,10 @@ GameUI *guiBuildGame(Client *client) {
     gtk_widget_show_all(root); 
     gtk_widget_hide(ui->winnerOverlay); 
 
-    gtk_stack_add_named(GTK_STACK(gStack), root, "game"); 
-    ui->window = root; 
-    return ui; 
-
+    gtk_stack_add_named(GTK_STACK(gStack), root, "game");
+    ui->window = root;
+    gGameUI = ui;
+    return ui;
 }
 
 /////////////render game /////////////////
@@ -792,7 +813,9 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
         bool showFaceUp = (i == mySeat);
         int cardsToShow = (p.hand_size < 2) ? p.hand_size : 2;
         for (int j = 0; j < cardsToShow; ++j) {
+            if (!ui->cardImages[i][j]) continue;
             GtkWidget *cardRow = gtk_widget_get_parent(ui->cardImages[i][j]);
+            if (!cardRow) continue;
             gtk_container_remove(GTK_CONTAINER(cardRow), GTK_WIDGET(ui->cardImages[i][j]));
 
             GtkWidget *newCard = makeCard(p.hand[j].rank, p.hand[j].suit, !showFaceUp);

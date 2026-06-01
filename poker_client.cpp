@@ -172,6 +172,9 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         GameState gs{};
         parseGameState(msg, gs);
 
+        // update waiting room seat labels if we haven't started the game yet
+        guiUpdateWaitRoom(&gs);
+
         // always use the GUI-global game UI — never build a second one
         GameUI *ui = guiGetGameUI();
         if (!ui)

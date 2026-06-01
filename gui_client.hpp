@@ -81,7 +81,8 @@ void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon);
 void guiShowError(LoginUI *ui, const char *message); 
 void guiModeSelect(GameModeUI *ui); 
 void guiGameType (SetupUI *ui); 
-void guiWaitRoom(WaitingRoomUI *ui); 
+void guiWaitRoom(WaitingRoomUI *ui);
+void guiUpdateWaitRoom(const GameState *gs);
 void guiStartTimer(GameUI *ui, int seconds); 
 void guiSwitchTo(const char *page);
 
