@@ -8,30 +8,256 @@
 #include <cstdio>
 #include <string>
 
-static Server    server(MAX_PLAYERS);
-static ServerUI *g_ui           = nullptr;
-static GameState g_gs;
-static GameMode  g_pending_mode = TEXASHOLDEM;
-static int       g_real_count   = 0;  // number of real TCP-connected players
-static bool      g_is_bot[MAX_PLAYERS];
+static Server     server(MAX_PLAYERS);
+static ServerUI  *g_ui            = nullptr;
+static GameState  g_gs;
+static GameMode   g_pending_mode  = TEXASHOLDEM;
+static int        g_real_count    = 0;
+static bool       g_is_bot[MAX_PLAYERS];
 static BotProfile g_bot_profile[MAX_PLAYERS];
+static int        g_seat_fd[MAX_PLAYERS];   // seat → client fd for real players
+
+/* -------- Game Loop State -------- */
+static bool g_game_active          = false;
+static int  g_current_bet          = 0;      // chips needed to call
+static int  g_player_bets[MAX_PLAYERS];      // chips each player put in this round
+static bool g_acted[MAX_PLAYERS];            // has player acted this betting round?
+static int  g_bot_delay            = 0;      // poll ticks before next bot action (~100ms each)
+
+/* -------- Game Loop Helpers -------- */
+
+// returns number of non-folded connected players
+static int serverActiveCount(void)
+{
+    int count;
+    int i;
+
+    count = 0;
+    for (i = 0; i < g_gs.num_players; i++)
+    {
+        if (g_gs.players[i].connected && !g_gs.players[i].folded)
+            count++;
+    }
+    return count;
+}
+
+// returns next non-folded connected seat after 'from', wrapping around
+static int serverNextActiveSeat(int from)
+{
+    int n;
+    int s;
+    int cnt;
+
+    n   = g_gs.num_players;
+    if (n == 0) return 0;
+    s   = (from + 1) % n;
+    cnt = 0;
+
+    while (cnt < n)
+    {
+        if (g_gs.players[s].connected && !g_gs.players[s].folded)
+            return s;
+        s = (s + 1) % n;
+        cnt++;
+    }
+    return from; // fallback
+}
+
+// true when every active player has acted and matched the current bet (or is all-in)
+static bool serverAllActed(void)
+{
+    int i;
+
+    for (i = 0; i < g_gs.num_players; i++)
+    {
+        if (!g_gs.players[i].connected || g_gs.players[i].folded)
+            continue;
+        if (!g_acted[i])
+            return false;
+        if (g_player_bets[i] < g_current_bet && g_gs.players[i].points > 0)
+            return false;
+    }
+    return true;
+}
+
+// applies a fold/check/call/raise for the given seat and updates pot + bets
+static void serverApplyAction(int seat, const char *atype, int amount)
+{
+    int call_amt;
+    int payment;
+    int raise_amt;
+    int i;
+
+    if (seat < 0 || seat >= MAX_PLAYERS)       return;
+    if (!g_gs.players[seat].connected)         return;
+    if (g_gs.players[seat].folded)             return;
+
+    call_amt = g_current_bet - g_player_bets[seat];
+    if (call_amt < 0) call_amt = 0;
+
+    if (strcmp(atype, "fold") == 0)
+    {
+        g_gs.players[seat].folded = 1;
+        g_acted[seat]             = true;
+    }
+    else if (strcmp(atype, "check") == 0)
+    {
+        g_acted[seat] = true;
+    }
+    else if (strcmp(atype, "call") == 0)
+    {
+        payment = (call_amt > g_gs.players[seat].points)
+                  ? g_gs.players[seat].points : call_amt;
+        g_gs.players[seat].points -= payment;
+        g_player_bets[seat]       += payment;
+        g_gs.pot                  += payment;
+        g_acted[seat]              = true;
+    }
+    else if (strcmp(atype, "raise") == 0)
+    {
+        // pay the call portion first
+        payment = (call_amt > g_gs.players[seat].points)
+                  ? g_gs.players[seat].points : call_amt;
+        g_gs.players[seat].points -= payment;
+        g_player_bets[seat]       += payment;
+        g_gs.pot                  += payment;
+
+        // then add the raise on top
+        raise_amt = (amount > g_gs.players[seat].points)
+                    ? g_gs.players[seat].points : amount;
+        g_gs.players[seat].points -= raise_amt;
+        g_player_bets[seat]       += raise_amt;
+        g_gs.pot                  += raise_amt;
+        g_current_bet              = g_player_bets[seat];
+
+        // everyone else must act again
+        for (i = 0; i < MAX_PLAYERS; i++)
+        {
+            if (i != seat && g_gs.players[i].connected && !g_gs.players[i].folded)
+                g_acted[i] = false;
+        }
+        g_acted[seat] = true;
+    }
+
+    fprintf(stderr, "[ACTION] seat %d: %s %d  pot=%d\n",
+            seat, atype, amount, g_gs.pot);
+}
+
+// resets bets, advances phase, deals community cards, triggers showdown if needed
+static void serverNextPhase(void)
+{
+    int winner;
+
+    memset(g_player_bets, 0, sizeof(g_player_bets));
+    memset(g_acted,       0, sizeof(g_acted));
+    g_current_bet = 0;
+
+    if (serverActiveCount() <= 1)
+    {
+        g_gs.phase = SHOWDOWN;
+    }
+    else
+    {
+        switch (g_gs.phase)
+        {
+            case PREFLOP:
+            {
+                DeckManager deck(g_gs);
+                g_gs.phase = FLOP;
+                deck.dealCommunityCards(3);
+                g_gs.phase = FLOP;
+                break;
+            }
+            case FLOP:
+            {
+                DeckManager deck(g_gs);
+                g_gs.phase = TURN;
+                deck.dealCommunityCards(1);
+                g_gs.phase = TURN;
+                break;
+            }
+            case TURN:
+            {
+                DeckManager deck(g_gs);
+                g_gs.phase = RIVER;
+                deck.dealCommunityCards(1);
+                g_gs.phase = RIVER;
+                break;
+            }
+            case RIVER:
+                g_gs.phase = SHOWDOWN;
+                break;
+            default:
+                g_gs.phase = SHOWDOWN;
+                break;
+        }
+    }
+
+    if (g_gs.phase == SHOWDOWN)
+    {
+        winner        = determine_winner(&g_gs);
+        g_game_active = false;
+        fprintf(stderr, "[SHOWDOWN] winner: seat %d\n", winner);
+        server.update_game_state(g_gs);
+        server.broadcast_game_state();
+        if (g_ui) guiServerUpdate(g_ui, &g_gs);
+        return;
+    }
+
+    // action starts from first active player after dealer post-flop
+    g_gs.current_seat = serverNextActiveSeat(g_gs.dealer_seat);
+
+    server.update_game_state(g_gs);
+    server.broadcast_game_state();
+    if (g_ui) guiServerUpdate(g_ui, &g_gs);
+}
+
+// moves to next player; if round is over advances the phase
+static void serverAdvanceTurn(void)
+{
+    if (!g_game_active) return;
+
+    if (serverActiveCount() <= 1 || serverAllActed())
+    {
+        serverNextPhase();
+        return;
+    }
+
+    g_gs.current_seat = serverNextActiveSeat(g_gs.current_seat);
+
+    server.update_game_state(g_gs);
+    server.broadcast_game_state();
+    if (g_ui) guiServerUpdate(g_ui, &g_gs);
+}
+
+/* -------- Server Init -------- */
 
 int server_init(int port)
 {
-    memset(&g_gs,         0, sizeof(g_gs));
-    memset(g_is_bot,      0, sizeof(g_is_bot));
-    memset(g_bot_profile, 0, sizeof(g_bot_profile));
+    memset(&g_gs,          0, sizeof(g_gs));
+    memset(g_is_bot,       0, sizeof(g_is_bot));
+    memset(g_bot_profile,  0, sizeof(g_bot_profile));
+    memset(g_seat_fd,     -1, sizeof(g_seat_fd));
+    memset(g_player_bets,  0, sizeof(g_player_bets));
+    memset(g_acted,        0, sizeof(g_acted));
     g_gs.phase     = PREFLOP;
     g_gs.game_mode = TEXASHOLDEM;
     g_real_count   = 0;
+    g_game_active  = false;
+    g_current_bet  = 0;
+    g_bot_delay    = 0;
     server.update_game_state(g_gs);
     return server.init(port) ? 0 : -1;
 }
 
-// deals cards, broadcasts full game state — called by Start Game button
-void server_start_game()
+/* -------- Start Game -------- */
+
+// called by Start Game button or auto-triggered by pvai/pvp_start events
+void server_start_game(void)
 {
     int i;
+    int sb;
+    int bb;
 
     g_gs.game_mode = g_pending_mode;
 
@@ -42,30 +268,78 @@ void server_start_game()
             g_gs.players[i].points = 500;
     }
 
-    DeckManager deck(g_gs);
-    deck.initDeck(g_gs.game_mode);
-    deck.shuffleDeck();
-    deck.dealHoleCards();
+    // deal cards
+    {
+        DeckManager deck(g_gs);
+        deck.initDeck(g_gs.game_mode);
+        deck.shuffleDeck();
+        deck.dealHoleCards();
+    }
 
+    // set seats
     g_gs.phase            = PREFLOP;
     g_gs.dealer_seat      = 0;
     g_gs.small_blind_seat = (g_gs.num_players > 1) ? 1 : 0;
     g_gs.big_blind_seat   = (g_gs.num_players > 2) ? 2 : 0;
     g_gs.current_seat     = (g_gs.num_players > 3) ? 3 : 0;
 
+    // reset game loop state
+    memset(g_player_bets, 0, sizeof(g_player_bets));
+    memset(g_acted,       0, sizeof(g_acted));
+    g_current_bet = 0;
+    g_bot_delay   = 0;
+
+    // post blinds
+    sb = g_gs.small_blind_seat;
+    bb = g_gs.big_blind_seat;
+
+    if (g_gs.players[sb].points >= 5)
+    {
+        g_gs.players[sb].points -= 5;
+        g_player_bets[sb]        = 5;
+        g_gs.pot                += 5;
+    }
+    if (g_gs.players[bb].points >= 10)
+    {
+        g_gs.players[bb].points -= 10;
+        g_player_bets[bb]        = 10;
+        g_gs.pot                += 10;
+    }
+    g_current_bet = 10;
+
+    // blinds count as having acted — but small blind must still call if raised
+    g_acted[sb] = true;
+    g_acted[bb] = true;
+
+    g_game_active = true;
+
     server.update_game_state(g_gs);
     server.broadcast_game_state();
 
     if (g_ui != nullptr)
         guiServerUpdate(g_ui, &g_gs);
+
+    fprintf(stderr, "[GAME] started — mode=%d players=%d pot=%d\n",
+            g_gs.game_mode, g_gs.num_players, g_gs.pot);
 }
 
-// Called by GTK every 100 ms — polls network and redraws server window
+/* -------- Poll Tick (GTK timer, 100ms) -------- */
+
 static gboolean poll_tick(gpointer data)
 {
     std::vector<ServerEvent> events;
-    int i;
-    bool changed;
+    std::string               payload;
+    std::string               rest;
+    std::string               atype;
+    int                       i;
+    int                       s;
+    int                       amount;
+    int                       seat;
+    int                       added;
+    size_t                    colon;
+    bool                      changed;
+    BotAction                 ba;
+    BotProfile                profile;
 
     (void)data;
     changed = false;
@@ -77,12 +351,12 @@ static gboolean poll_tick(gpointer data)
     {
         if (events[i].type == "client_connected")
         {
-            // assign the new real player to the next available non-bot seat
-            int seat = g_real_count;
+            seat = g_real_count;
             if (seat < MAX_PLAYERS)
             {
                 g_real_count++;
                 g_is_bot[seat]               = false;
+                g_seat_fd[seat]              = events[i].client_fd;
                 g_gs.players[seat].connected = 1;
                 g_gs.players[seat].seat      = seat;
             }
@@ -91,30 +365,44 @@ static gboolean poll_tick(gpointer data)
         }
         else if (events[i].type == "client_disconnected")
         {
-            // mark the last real player as disconnected; shrink real count
-            if (g_real_count > 0)
-                g_real_count--;
+            // auto-fold if mid-game
+            for (s = 0; s < MAX_PLAYERS; s++)
+            {
+                if (!g_is_bot[s] && g_seat_fd[s] == events[i].client_fd)
+                {
+                    if (g_game_active)
+                        g_gs.players[s].folded = 1;
+                    g_gs.players[s].connected = 0;
+                    g_seat_fd[s]              = -1;
+                    break;
+                }
+            }
+            if (g_real_count > 0) g_real_count--;
             g_gs.num_players = g_real_count;
             changed = true;
+
+            if (g_game_active && serverActiveCount() <= 1)
+                serverNextPhase();
         }
         else if (events[i].type == "event")
         {
-            const std::string &payload = events[i].payload;
+            payload = events[i].payload;
 
             if (payload.rfind("join:", 0) == 0)
             {
-                // join:username:email — assign name to first unnamed real seat
-                std::string rest  = payload.substr(5);
-                size_t      colon = rest.find(':');
+                rest  = payload.substr(5);
+                colon = rest.find(':');
                 std::string uname = (colon != std::string::npos)
                                     ? rest.substr(0, colon) : rest;
-                for (int s = 0; s < MAX_PLAYERS; s++)
+                for (s = 0; s < MAX_PLAYERS; s++)
                 {
                     if (g_gs.players[s].connected && !g_is_bot[s]
                         && g_gs.players[s].name[0] == '\0')
                     {
                         strncpy(g_gs.players[s].name, uname.c_str(),
                                 sizeof(g_gs.players[s].name) - 1);
+                        server.send_line_to(events[i].client_fd,
+                                            "SEAT " + std::to_string(s));
                         break;
                     }
                 }
@@ -130,9 +418,9 @@ static gboolean poll_tick(gpointer data)
             }
             else if (payload == "pvp_start")
             {
-                // waiting room timer expired — fill any empty seats with Anita bots
-                int added = 0;
-                for (int s = 0; s < MAX_PLAYERS && added < 3; s++)
+                // waiting room expired — fill remaining seats with Anita bots
+                added = 0;
+                for (s = 0; s < MAX_PLAYERS && added < 3; s++)
                 {
                     if (!g_gs.players[s].connected)
                     {
@@ -153,16 +441,13 @@ static gboolean poll_tick(gpointer data)
             }
             else if (payload.rfind("pvai:", 0) == 0)
             {
-                // map difficulty to bot profile
                 std::string diff = payload.substr(5);
-                BotProfile profile;
                 if      (diff == "easy")   profile = BOT_ZOTTY;
                 else if (diff == "medium") profile = BOT_ANITA;
                 else                       profile = BOT_ALDRICH;
 
-                // fill up to 3 empty seats with bots
-                int added = 0;
-                for (int s = 0; s < MAX_PLAYERS && added < 3; s++)
+                added = 0;
+                for (s = 0; s < MAX_PLAYERS && added < 3; s++)
                 {
                     if (!g_gs.players[s].connected)
                     {
@@ -179,8 +464,63 @@ static gboolean poll_tick(gpointer data)
                     }
                 }
                 server_start_game();
-                changed = false;  // server_start_game already broadcasts
+                changed = false;
             }
+            else if (payload.rfind("action:", 0) == 0)
+            {
+                // only process if it is a human player's turn
+                if (g_game_active && !g_is_bot[g_gs.current_seat])
+                {
+                    // verify this fd owns the current seat
+                    if (g_seat_fd[g_gs.current_seat] == events[i].client_fd)
+                    {
+                        rest   = payload.substr(7);
+                        colon  = rest.find(':');
+                        atype  = (colon != std::string::npos)
+                                 ? rest.substr(0, colon) : rest;
+                        amount = 0;
+                        if (colon != std::string::npos)
+                        {
+                            try { amount = std::stoi(rest.substr(colon + 1)); }
+                            catch (...) { amount = 0; }
+                        }
+                        serverApplyAction(g_gs.current_seat, atype.c_str(), amount);
+                        serverAdvanceTurn();
+                        changed = false;
+                    }
+                }
+            }
+        }
+    }
+
+    // bot auto-play: if it is a bot's turn, wait a beat then act
+    if (g_game_active && g_is_bot[g_gs.current_seat])
+    {
+        if (g_bot_delay > 0)
+        {
+            g_bot_delay--;
+        }
+        else
+        {
+            seat = g_gs.current_seat;
+            int call_amt = g_current_bet - g_player_bets[seat];
+            if (call_amt < 0) call_amt = 0;
+
+            ba = BotDecide(g_bot_profile[seat], &g_gs, seat, call_amt);
+
+            switch (ba.type)
+            {
+                case BOT_ACTION_FOLD:  atype = "fold";  amount = 0;        break;
+                case BOT_ACTION_CHECK: atype = "check"; amount = 0;        break;
+                case BOT_ACTION_CALL:  atype = "call";  amount = 0;        break;
+                case BOT_ACTION_RAISE: atype = "raise"; amount = ba.amount; break;
+                default:               atype = "check"; amount = 0;        break;
+            }
+
+            serverApplyAction(seat, atype.c_str(), amount);
+            g_bot_delay = 8; // ~800ms between bot actions
+            serverAdvanceTurn();
+            changed = false;
         }
     }
 
@@ -194,6 +534,8 @@ static gboolean poll_tick(gpointer data)
 
     return G_SOURCE_CONTINUE;
 }
+
+/* -------- Shutdown / Main -------- */
 
 void server_shutdown(GameState *gs)
 {

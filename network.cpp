@@ -353,6 +353,10 @@ void Server::update_game_state(const GameState& state) {
     has_game_state_ = true;
 }
 
+bool Server::send_line_to(const int clientfd, const std::string& msg) {
+    return send_all(clientfd, msg + "\n");
+}
+
 bool Server::send_game_state_to_client(const int clientfd) {
     if (!has_game_state_) {
         return send_all(clientfd, "STATE {}\n");

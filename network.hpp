@@ -74,6 +74,9 @@ public:
     // Send the latest cached state to one client.
     bool send_game_state_to_client(int clientfd);
 
+    // Send an arbitrary line to one specific client.
+    bool send_line_to(int clientfd, const std::string& msg);
+
     // Send the latest cached state to every connected client.
     // Useful after a move resolves or when an API endpoint wants clients
     // to refresh their view of the table.

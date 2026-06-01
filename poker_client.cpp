@@ -160,21 +160,25 @@ void PokerClientController::handleServerMessage(const std::string& msg)
     printf("[SERVER] %s\n", msg.c_str());
 
     if (msg == "WELCOME") {
-        // connected successfully, nothing to do — window already showing
         return;
     }
     else if (msg == "ACK") {
-        // server acknowledged our EVENT, nothing to do
         return;
+    }
+    else if (msg.rfind("SEAT ", 0) == 0) {
+        try { mySeat = std::stoi(msg.substr(5)); } catch (...) { mySeat = 0; }
     }
     else if (msg.rfind("STATE ", 0) == 0) {
         GameState gs{};
         parseGameState(msg, gs);
 
-        if (!gameUI)
-            gameUI = guiBuildGame(&cl);
+        // always use the GUI-global game UI — never build a second one
+        GameUI *ui = guiGetGameUI();
+        if (!ui)
+            ui = guiBuildGame(&cl);
 
-        guiRenderGame(gameUI, &gs, mySeat);
+        if (mySeat < 0) mySeat = 0;
+        guiRenderGame(ui, &gs, mySeat);
     }
 }
 
