@@ -214,14 +214,6 @@ void PokerClientController::handleServerMessage(const std::string& msg)
     }
 }
 
-// send action to server
-void PokerClientController::sendAction(const std::string& action, int amount)
-{
-    std::string msg = "EVENT action:" + action;
-    if (amount > 0)
-        msg += ":" + std::to_string(amount);
-    cl.send_line(msg);
-}
 
 // init, connect, build GUI, then loop
 bool PokerClientController::init(const char* host, int port, int argc, char** argv)

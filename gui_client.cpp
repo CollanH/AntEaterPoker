@@ -815,7 +815,7 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
         std::snprintf(buf,sizeof(buf), "%d pts", p.points);
         gtk_label_set_text(GTK_LABEL(ui->seatPtsLabels[i]), buf);
 
-        bool showFaceUp = (i == mySeat) || (gs->phase == SHOWDOWN && !p.folded);
+        bool showFaceUp = (i == mySeat) || (gs->phase == SHOWDOWN);
         int cardsToShow = (p.hand_size < 2) ? p.hand_size : 2;
         for (int j = 0; j < cardsToShow; ++j) {
             if (!ui->cardImages[i][j]) continue;
