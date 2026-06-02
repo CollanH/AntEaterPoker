@@ -559,11 +559,14 @@ bool Server::handle_command(ClientConnection& client, const std::string& line) {
     return send_all(client.sockfd, "ACK\n");
 }
 
+// records an event
 void Server::record_event(const int clientfd,
                           const std::string& type,
                           const std::string& payload) {
     events_.push_back(ServerEvent{clientfd, type, payload});
 }
+
+// disconnects a client
 
 void Server::disconnect_client(const int clientfd) {
     const auto it = std::find_if(clients_.begin(),
@@ -582,12 +585,11 @@ void Server::disconnect_client(const int clientfd) {
     clients_.erase(it);
 }
 
+
+// game state to json payload
 std::string Server::serialize_game_state() const {
     std::ostringstream json;
 
-    // This is a hand-built JSON payload to keep the network layer dependency-
-    // free. If the protocol grows, switching to structured serialization would
-    // make validation and versioning easier.
     json << "{";
     json << "\"pot\":" << game_state_.pot << ",";
     json << "\"phase\":\"" << phase_to_string(game_state_.phase) << "\",";

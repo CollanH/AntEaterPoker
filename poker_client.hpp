@@ -25,8 +25,7 @@ public:
     // networking tick (GTK timer)
     gboolean networkTick();
 
-    // sending actions
-    void sendAction(const std::string& action, int amount = 0);
+
 
 private:
     static gboolean networkTickStatic(gpointer data);
