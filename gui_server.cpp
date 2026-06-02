@@ -23,6 +23,9 @@ static const char *SERVER_STYLES =
     ".btn-start { background-color: #4B1D3F; color: #E8D9C1;"
     " font-weight: bold; font-size: 15px; padding: 12px 28px;"
     " border-radius: 8px; border: 2px solid #D8A7B1; }"
+    ".btn-end { background-color: #8B0000; color: #E8D9C1;"
+    " font-weight: bold; font-size: 15px; padding: 12px 28px;"
+    " border-radius: 8px; border: 2px solid #D8A7B1; }"
     ".btn-shutdown { background-color: #1B1B11; color: #E8D9C1;"
     " font-weight: bold; font-size: 15px; padding: 12px 28px;"
     " border-radius: 8px; border: 2px solid #D8A7B1; }"
@@ -53,13 +56,24 @@ static const char *modeToString(GameMode m) {
 }
 
 extern void server_start_game();
+extern void server_end_game();
 
 // callback for start game button click
 static void onStartClicked(GtkWidget *widget, gpointer data) {
     ServerUI *ui = (ServerUI *)data;
     gtk_label_set_text(GTK_LABEL(ui->statusLabel), "status: dealing cards...");
     gtk_widget_set_sensitive(ui->startBtn, FALSE);
+    gtk_widget_set_sensitive(ui->endBtn, TRUE);
     server_start_game();
+}
+
+// callback for end game button click
+static void onEndGameClicked(GtkWidget *widget, gpointer data) {
+    ServerUI *ui = (ServerUI *)data;
+    gtk_label_set_text(GTK_LABEL(ui->statusLabel), "status: game ended.");
+    gtk_widget_set_sensitive(ui->startBtn, TRUE);
+    gtk_widget_set_sensitive(ui->endBtn, FALSE);
+    server_end_game();
 }
 
 // callback for shutdown button click
@@ -180,6 +194,14 @@ void guiServerInit(int argc, char **argv, ServerUI *ui) {
     g_signal_connect(ui->startBtn, "clicked", G_CALLBACK(onStartClicked), ui);
     gtk_box_pack_start(GTK_BOX(btnBox), ui->startBtn, FALSE, FALSE, 0);
 
+    // end game button
+    ui->endBtn = gtk_button_new_with_label("end game");
+    gtk_style_context_add_class(
+        gtk_widget_get_style_context(ui->endBtn), "btn-end");
+    g_signal_connect(ui->endBtn, "clicked", G_CALLBACK(onEndGameClicked), ui);
+    gtk_widget_set_sensitive(ui->endBtn, FALSE);
+    gtk_box_pack_start(GTK_BOX(btnBox), ui->endBtn, FALSE, FALSE, 0);
+
     // shut down server button
     ui->shutdownBtn = gtk_button_new_with_label("shut down server");
     gtk_style_context_add_class(
@@ -254,9 +276,12 @@ void guiServerUpdate(ServerUI *ui, const GameState *gs) {
     gtk_label_set_text(GTK_LABEL(ui->statusLabel), status);
 }
 
-// kicking player at given seat and clearing their label
+// kicking player at given seat, closing their connection, and clearing their label
 void guiServerKick(ServerUI *ui, int seat) {
     if (seat < 0 || seat >= MAX_PLAYERS) return;
+
+    // close the socket and remove them from game state
+    server_kick_player(seat);
 
     // clearing seat visually
     gtk_label_set_text(GTK_LABEL(ui->seatLabels[seat]), "— kicked —");

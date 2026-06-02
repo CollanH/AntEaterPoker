@@ -614,11 +614,14 @@ std::string Server::serialize_game_state() const {
     json << "],";
     json << "\"players\":[";
 
-    for (int i = 0; i < game_state_.num_players && i < MAX_PLAYERS; ++i) {
+    bool first_player = true;
+    for (int i = 0; i < MAX_PLAYERS; ++i) {
         const Player& player = game_state_.players[i];
-        if (i > 0) {
+        if (!player.connected) continue;
+        if (!first_player) {
             json << ",";
         }
+        first_player = false;
 
         const size_t name_len = bounded_strlen(player.name, kMaxNameLen);
         const std::string player_name(player.name, name_len);

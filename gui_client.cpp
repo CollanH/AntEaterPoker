@@ -846,18 +846,18 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
     gtk_label_set_text(GTK_LABEL(ui->pointsLabel), buf);
 
 
-    // hide/show seat boxes — only show seats that are actually in the game
+    // hide/show seat boxes — driven by connected flag, not num_players index
     for (int i = 0; i < MAX_PLAYERS; i++) {
         gtk_style_context_remove_class(
             gtk_widget_get_style_context(ui->seatBoxes[i]), "active-turn");
-        if (i < gs->num_players && gs->players[i].connected)
+        if (gs->players[i].connected)
             gtk_widget_show(ui->seatBoxes[i]);
         else
             gtk_widget_hide(ui->seatBoxes[i]);
     }
 
     //perseat update
-    for (int i = 0; i < gs->num_players && i < MAX_PLAYERS; ++i) {
+    for (int i = 0; i < MAX_PLAYERS; ++i) {
         const Player &p = gs->players[i];
         GtkStyleContext *seatCtx = gtk_widget_get_style_context(ui->seatBoxes[i]);
         const bool isCurrentTurn = (gs->phase != SHOWDOWN) && (gs->current_seat == i);

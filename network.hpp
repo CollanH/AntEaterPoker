@@ -98,6 +98,9 @@ public:
     std::vector<int> client_fds() const;
     size_t client_count() const;
 
+    // Forcibly close a client connection by fd (used for kick).
+    void disconnect_client(int clientfd);
+
 private:
     struct ClientConnection {
         int sockfd = -1;
@@ -120,7 +123,6 @@ private:
     bool read_from_client(ClientConnection& client);
     bool handle_command(ClientConnection& client, const std::string& line);
     void record_event(int clientfd, const std::string& type, const std::string& payload);
-    void disconnect_client(int clientfd);
     std::string serialize_game_state() const;
 };
 

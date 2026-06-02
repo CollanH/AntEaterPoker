@@ -48,7 +48,7 @@ static int serverActiveCount(void)
     int i;
 
     count = 0;
-    for (i = 0; i < g_gs.num_players; i++)
+    for (i = 0; i < MAX_PLAYERS; i++)
     {
         if (g_gs.players[i].connected && !g_gs.players[i].folded)
             count++;
@@ -59,20 +59,17 @@ static int serverActiveCount(void)
 // returns next non-folded connected seat after 'from', wrapping around
 static int serverNextActiveSeat(int from)
 {
-    int n;
     int s;
     int cnt;
 
-    n   = g_gs.num_players;
-    if (n == 0) return 0;
-    s   = (from + 1) % n;
+    s   = (from + 1) % MAX_PLAYERS;
     cnt = 0;
 
-    while (cnt < n)
+    while (cnt < MAX_PLAYERS)
     {
         if (g_gs.players[s].connected && !g_gs.players[s].folded)
             return s;
-        s = (s + 1) % n;
+        s = (s + 1) % MAX_PLAYERS;
         cnt++;
     }
     return from; // fallback
@@ -83,7 +80,7 @@ static bool serverAllActed(void)
 {
     int i;
 
-    for (i = 0; i < g_gs.num_players; i++)
+    for (i = 0; i < MAX_PLAYERS; i++)
     {
         if (!g_gs.players[i].connected || g_gs.players[i].folded)
             continue;
@@ -461,22 +458,18 @@ static void server_new_round(void)
         return;
     }
 
-    // rotate dealer
-    g_gs.dealer_seat = (g_gs.dealer_seat + 1) % g_gs.num_players;
-
-    // reset per-player round state
+    // reset per-player round state first (clears folded so serverNextActiveSeat works)
     for (i = 0; i < MAX_PLAYERS; i++)
     {
         g_gs.players[i].folded    = 0;
         g_gs.players[i].hand_size = 0;
-        // kick out players who busted
-        if (g_gs.players[i].connected && g_gs.players[i].points == 0)
-        {
-            // bots auto-restake; humans stay and can use the +10 Points button
-            if (g_is_bot[i])
-                g_gs.players[i].points = 500;
-        }
+        // bots auto-restake if busted
+        if (g_gs.players[i].connected && g_gs.players[i].points == 0 && g_is_bot[i])
+            g_gs.players[i].points = 500;
     }
+
+    // rotate dealer to next active seat (works with non-contiguous seat indices)
+    g_gs.dealer_seat = serverNextActiveSeat(g_gs.dealer_seat);
 
     // clear community cards and pot
     memset(g_gs.community, 0, sizeof(g_gs.community));
@@ -490,11 +483,11 @@ static void server_new_round(void)
         deck.dealHoleCards();
     }
 
-    // set blind/action seats relative to new dealer
+    // set blind/action seats by walking active seats from dealer
     g_gs.phase            = PREFLOP;
-    g_gs.small_blind_seat = (g_gs.dealer_seat + 1) % g_gs.num_players;
-    g_gs.big_blind_seat   = (g_gs.dealer_seat + 2) % g_gs.num_players;
-    g_gs.current_seat     = (g_gs.dealer_seat + 3) % g_gs.num_players;
+    g_gs.small_blind_seat = serverNextActiveSeat(g_gs.dealer_seat);
+    g_gs.big_blind_seat   = serverNextActiveSeat(g_gs.small_blind_seat);
+    g_gs.current_seat     = serverNextActiveSeat(g_gs.big_blind_seat);
 
     // reset betting state
     memset(g_player_bets, 0, sizeof(g_player_bets));
@@ -541,6 +534,94 @@ static void server_new_round(void)
             g_gs.dealer_seat, sb, bb);
 }
 
+/* -------- End Game -------- */
+
+void server_end_game(void)
+{
+    int s;
+    std::vector<int> fds;
+
+    if (!g_game_active) return;
+
+    g_game_active    = false;
+    g_current_bet    = 0;
+    g_newround_delay = 0;
+    g_bot_delay      = 0;
+
+    // notify all clients the game is over
+    fds = server.client_fds();
+    for (int i = 0; i < (int)fds.size(); i++)
+        server.send_line_to(fds[i], "END");
+
+    // clear all player hands and reset game state, keep connections
+    for (s = 0; s < MAX_PLAYERS; s++)
+    {
+        g_gs.players[s].hand_size = 0;
+        g_gs.players[s].folded    = 0;
+        g_player_bets[s]          = 0;
+        g_acted[s]                = false;
+        if (g_is_bot[s])
+        {
+            g_gs.players[s].connected = 0;
+            g_is_bot[s]               = false;
+            g_gs.num_players--;
+        }
+    }
+
+    g_gs.pot          = 0;
+    g_gs.phase        = PREFLOP;
+    g_gs.current_seat = 0;
+    memset(g_gs.community, 0, sizeof(g_gs.community));
+
+    server.update_game_state(g_gs);
+    server.broadcast_game_state();
+
+    fprintf(stderr, "[GAME] ended by server\n");
+}
+
+/* -------- Kick Player -------- */
+
+void server_kick_player(int seat)
+{
+    int fd;
+    int s;
+
+    if (seat < 0 || seat >= MAX_PLAYERS) return;
+    if (!g_gs.players[seat].connected)   return;
+
+    fd = g_seat_fd[seat];
+
+    // tell client it has been kicked so it can exit cleanly
+    if (fd >= 0)
+    {
+        server.send_line_to(fd, "KICKED");
+        server.disconnect_client(fd);
+        g_seat_fd[seat] = -1;
+    }
+
+    // clear the seat
+    g_gs.players[seat].connected = 0;
+    g_gs.players[seat].folded    = 1;
+    g_is_bot[seat]               = false;
+    g_real_count                 = 0;
+    for (s = 0; s < MAX_PLAYERS; s++)
+        if (g_gs.players[s].connected && !g_is_bot[s]) g_real_count++;
+
+    // recount num_players
+    g_gs.num_players = 0;
+    for (s = 0; s < MAX_PLAYERS; s++)
+        if (g_gs.players[s].connected) g_gs.num_players++;
+
+    server.update_game_state(g_gs);
+    server.broadcast_game_state();
+
+    fprintf(stderr, "[KICK] seat %d removed\n", seat);
+
+    // if mid-game and it was their turn, advance
+    if (g_game_active && g_gs.current_seat == seat)
+        serverAdvanceTurn();
+}
+
 /* -------- Server Init -------- */
 
 int server_init(int port)
@@ -574,22 +655,25 @@ void server_start_game(void)
 
     g_gs.game_mode = g_pending_mode;
 
-    // fill any empty seats with Anita bots (up to 3) so there's always a game
-    added = 0;
-    for (i = 0; i < MAX_PLAYERS && added < 3; i++)
+    // only fill with bots if there aren't enough players to start a game
+    if (g_gs.num_players < 2)
     {
-        if (!g_gs.players[i].connected)
+        added = 0;
+        for (i = 0; i < MAX_PLAYERS && added < 3; i++)
         {
-            g_is_bot[i]                  = true;
-            g_bot_profile[i]             = BOT_ANITA;
-            g_gs.players[i].connected    = 1;
-            g_gs.players[i].seat         = i;
-            g_gs.players[i].points       = 500;
-            snprintf(g_gs.players[i].name,
-                     sizeof(g_gs.players[i].name),
-                     "Bot %d", i + 1);
-            g_gs.num_players++;
-            added++;
+            if (!g_gs.players[i].connected)
+            {
+                g_is_bot[i]                  = true;
+                g_bot_profile[i]             = BOT_ALDRICH;
+                g_gs.players[i].connected    = 1;
+                g_gs.players[i].seat         = i;
+                g_gs.players[i].points       = 500;
+                snprintf(g_gs.players[i].name,
+                         sizeof(g_gs.players[i].name),
+                         "Bot %d", i + 1);
+                g_gs.num_players++;
+                added++;
+            }
         }
     }
 
@@ -608,12 +692,16 @@ void server_start_game(void)
         deck.dealHoleCards();
     }
 
-    // set seats
+    // reset folded flags before using serverNextActiveSeat
+    for (i = 0; i < MAX_PLAYERS; i++)
+        g_gs.players[i].folded = 0;
+
+    // set seats — walk active seats so non-contiguous indices work correctly
     g_gs.phase            = PREFLOP;
     g_gs.dealer_seat      = 0;
-    g_gs.small_blind_seat = (g_gs.num_players > 1) ? 1 : 0;
-    g_gs.big_blind_seat   = (g_gs.num_players > 2) ? 2 : 0;
-    g_gs.current_seat     = (g_gs.num_players > 3) ? 3 : 0;
+    g_gs.small_blind_seat = serverNextActiveSeat(g_gs.dealer_seat);
+    g_gs.big_blind_seat   = serverNextActiveSeat(g_gs.small_blind_seat);
+    g_gs.current_seat     = serverNextActiveSeat(g_gs.big_blind_seat);
 
     // reset game loop state
     memset(g_player_bets, 0, sizeof(g_player_bets));
@@ -705,7 +793,34 @@ static gboolean poll_tick(gpointer data)
     {
         if (events[i].type == "client_connected")
         {
-            server.send_game_state_to_client(events[i].client_fd);
+            // find first empty (not connected) slot regardless of count
+            seat = -1;
+            for (s = 0; s < MAX_PLAYERS; s++)
+            {
+                if (!g_gs.players[s].connected)
+                {
+                    seat = s;
+                    break;
+                }
+            }
+            if (seat >= 0)
+            {
+                g_is_bot[seat]               = false;
+                g_seat_fd[seat]              = events[i].client_fd;
+                g_gs.players[seat].connected = 1;
+                g_gs.players[seat].seat      = seat;
+                g_gs.players[seat].folded    = 0;
+                g_gs.players[seat].hand_size = 0;
+                memset(g_gs.players[seat].name, 0, sizeof(g_gs.players[seat].name));
+            }
+            // recount from scratch
+            g_real_count = 0;
+            for (s = 0; s < MAX_PLAYERS; s++)
+                if (g_gs.players[s].connected && !g_is_bot[s]) g_real_count++;
+            g_gs.num_players = 0;
+            for (s = 0; s < MAX_PLAYERS; s++)
+                if (g_gs.players[s].connected) g_gs.num_players++;
+            changed = true;
         }
         else if (events[i].type == "client_disconnected")
         {

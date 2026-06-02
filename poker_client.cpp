@@ -168,6 +168,18 @@ void PokerClientController::handleServerMessage(const std::string& msg)
     else if (msg.rfind("SEAT ", 0) == 0) {
         try { mySeat = std::stoi(msg.substr(5)); } catch (...) { mySeat = -1; }
     }
+    else if (msg == "KICKED") {
+        printf("[CLIENT] kicked by server — exiting\n");
+        cl.stop();
+        gtk_main_quit();
+        return;
+    }
+    else if (msg == "END") {
+        printf("[CLIENT] game ended by server\n");
+        GameUI *ui = guiGetGameUI();
+        if (ui) guiEnableButtons(ui, 0, 0);
+        guiSwitchTo("mode_select");
+    }
     else if (msg.rfind("WIN:", 0) == 0) {
         // WIN:<name>:<points>
         std::string rest  = msg.substr(4);
