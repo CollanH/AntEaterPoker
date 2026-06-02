@@ -166,7 +166,7 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         return;
     }
     else if (msg.rfind("SEAT ", 0) == 0) {
-        try { mySeat = std::stoi(msg.substr(5)); } catch (...) { mySeat = 0; }
+        try { mySeat = std::stoi(msg.substr(5)); } catch (...) { mySeat = -1; }
     }
     else if (msg.rfind("WIN:", 0) == 0) {
         // WIN:<name>:<points>
@@ -185,6 +185,7 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         if (ui) {
             gtk_widget_hide(ui->winnerOverlay);
             guiSetLastAction(ui, "");
+            guiStartTimer(ui, 0);
             guiEnableButtons(ui, 0, 0);  // disable all action buttons until TURN arrives
         }
         guiSwitchTo("game");
@@ -201,6 +202,7 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         GameUI *ui = guiGetGameUI();
         if (ui) {
             guiSwitchTo("game");
+            guiStartTimer(ui, 20);
             guiEnableButtons(ui, callAmt == 0 ? 1 : 0, callAmt);
         }
     }
@@ -216,7 +218,8 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         if (!ui)
             ui = guiBuildGame(&cl);
 
-        if (mySeat < 0) mySeat = 0;
+        if (ui && gs.phase == SHOWDOWN)
+            guiStartTimer(ui, 0);
         guiRenderGame(ui, &gs, mySeat);
     }
 }
@@ -235,6 +238,9 @@ bool PokerClientController::init(const char* host, int port, int argc, char** ar
 void PokerClientController::shutdown()
 {
     running = false;
+    if (cl.is_connected()) {
+        cl.send_line("EVENT leave");
+    }
     cl.stop();
 }
 

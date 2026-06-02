@@ -50,6 +50,7 @@ struct GameUI{
     GtkWidget *drawingArea = nullptr; 
     GtkWidget *communityBox = nullptr; 
     GtkWidget *potLabel = nullptr; 
+    GtkWidget *pointsLabel = nullptr;
     GtkWidget *phaseLabel = nullptr; 
     GtkWidget *lastActionOverlay = nullptr;
     GtkWidget *lastActionLabel = nullptr;

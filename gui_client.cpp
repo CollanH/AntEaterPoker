@@ -56,6 +56,7 @@ static const char *STYLES =
     "  border: 2px solid rgba(60, 60, 60, 0.7); }"
 
     "#pot-label { font-size: 22px; font-weight: bold; color: #000000; }"
+    "#points-label { font-size: 16px; font-weight: bold; color: #000000; }"
 
     "#phase-label { font-size: 12px; color: #424242; }"
 
@@ -108,8 +109,22 @@ static bool clientIsConnected(const Client *client) {
     return client != nullptr && client->is_connected();
 }
 
+static void disconnectClientForExit() {
+    if (!clientIsConnected(gClient)) {
+        return;
+    }
+
+    gClient->send_line("EVENT leave");
+    gClient->stop();
+}
+
 static void switchTo(const char *page) {
     if (gStack) gtk_stack_set_visible_child_name(GTK_STACK(gStack), page); 
+}
+
+static void onClientWindowDestroy(GtkWidget * /*widget*/, gpointer /*data*/) {
+    disconnectClientForExit();
+    gtk_main_quit();
 }
 
 static void loadStyles() {
@@ -630,9 +645,8 @@ static void onAddPointsClicked(GtkWidget *btn, gpointer data) {
     auto *ui = static_cast<GameUI *>(data); 
     ++ui->addPointsCount; 
 
-    //3 available times to do 
-    if (ui->addPointsCount>=3)
-        gtk_widget_set_sensitive(btn,FALSE); 
+    if (ui->addPointsCount >= 3)
+        gtk_widget_set_sensitive(btn, FALSE); 
 
     if (clientIsConnected(gClient)) {
         gClient->send_line("EVENT add_points"); 
@@ -662,6 +676,10 @@ GameUI *guiBuildGame(Client *client) {
     ui->potLabel = gtk_label_new("Pot: 0 Points"); 
     gtk_widget_set_name(ui->potLabel, "pot-label"); 
     gtk_box_pack_start(GTK_BOX(top), ui->potLabel, TRUE, FALSE, 0); 
+
+    ui->pointsLabel = gtk_label_new("Your Points: --");
+    gtk_widget_set_name(ui->pointsLabel, "points-label");
+    gtk_box_pack_end(GTK_BOX(top), ui->pointsLabel, FALSE, FALSE, 0);
 
     ui->turnTimerLabel = gtk_label_new("turn-timer"); 
     gtk_widget_set_name(ui->turnTimerLabel, "turn-timer"); 
@@ -785,7 +803,7 @@ GameUI *guiBuildGame(Client *client) {
     gtk_box_pack_start(GTK_BOX(btnBar), ui->raiseAmountCombo, FALSE, FALSE, 0); 
 
     //10 points button
-    ui->addPointsBtn = gtk_button_new_with_label("+10 Points"); 
+    ui->addPointsBtn = gtk_button_new_with_label("+500 Points"); 
     gtk_style_context_add_class(gtk_widget_get_style_context(ui->addPointsBtn), "action-btn"); 
     g_signal_connect(ui->addPointsBtn, "clicked", G_CALLBACK(onAddPointsClicked), ui); 
     gtk_box_pack_end(GTK_BOX(btnBar), ui->addPointsBtn, FALSE, FALSE, 0); 
@@ -819,6 +837,13 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
     //pot label
     std::snprintf(buf,sizeof(buf), "Pot: %d Points", gs->pot); 
     gtk_label_set_text(GTK_LABEL(ui->potLabel), buf); 
+
+    if (mySeat >= 0 && mySeat < MAX_PLAYERS && gs->players[mySeat].connected) {
+        std::snprintf(buf, sizeof(buf), "Your Points: %d", gs->players[mySeat].points);
+    } else {
+        std::snprintf(buf, sizeof(buf), "Your Points: --");
+    }
+    gtk_label_set_text(GTK_LABEL(ui->pointsLabel), buf);
 
 
     // hide/show seat boxes — only show seats that are actually in the game
@@ -1004,7 +1029,7 @@ void guiClientInit(int argc, char **argv, Client *client,
     gWindow = gtk_window_new(GTK_WINDOW_TOPLEVEL); 
     gtk_window_set_title(GTK_WINDOW(gWindow), "Anteater Poker "); 
     gtk_window_set_default_size(GTK_WINDOW(gWindow), 820, 620);
-    g_signal_connect(gWindow, "destroy", G_CALLBACK(gtk_main_quit), nullptr); 
+    g_signal_connect(gWindow, "destroy", G_CALLBACK(onClientWindowDestroy), nullptr); 
 
     gStack = gtk_stack_new(); 
     gtk_stack_set_transition_type(GTK_STACK(gStack), GTK_STACK_TRANSITION_TYPE_SLIDE_LEFT); 
