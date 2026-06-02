@@ -184,9 +184,16 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         if (!ui) ui = guiBuildGame(&cl);
         if (ui) {
             gtk_widget_hide(ui->winnerOverlay);
+            guiSetLastAction(ui, "");
             guiEnableButtons(ui, 0, 0);  // disable all action buttons until TURN arrives
         }
         guiSwitchTo("game");
+    }
+    else if (msg.rfind("LAST:", 0) == 0) {
+        GameUI *ui = guiGetGameUI();
+        if (ui) {
+            guiSetLastAction(ui, msg.substr(5).c_str());
+        }
     }
     else if (msg.rfind("TURN:", 0) == 0) {
         int callAmt = 0;

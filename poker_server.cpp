@@ -27,6 +27,7 @@ static int  g_newround_delay       = 0;      // ticks after showdown before next
 
 /* -------- Forward Declarations -------- */
 static void serverNotifyTurn(void);
+static void serverBroadcastLastAction(const char *message);
 
 /* -------- Game Loop Helpers -------- */
 
@@ -84,29 +85,47 @@ static bool serverAllActed(void)
     return true;
 }
 
+static void serverBroadcastLastAction(const char *message)
+{
+    std::vector<int> fds = server.client_fds();
+    int i;
+
+    for (i = 0; i < (int)fds.size(); i++)
+        server.send_line_to(fds[i], std::string("LAST:") + message);
+}
+
 // applies a fold/check/call/raise for the given seat and updates pot + bets
-static void serverApplyAction(int seat, const char *atype, int amount)
+static std::string serverApplyAction(int seat, const char *atype, int amount)
 {
     int call_amt;
     int payment;
     int raise_amt;
     int i;
+    char actor[64];
+    char summary[128];
 
-    if (seat < 0 || seat >= MAX_PLAYERS)       return;
-    if (!g_gs.players[seat].connected)         return;
-    if (g_gs.players[seat].folded)             return;
+    if (seat < 0 || seat >= MAX_PLAYERS)       return "";
+    if (!g_gs.players[seat].connected)         return "";
+    if (g_gs.players[seat].folded)             return "";
 
     call_amt = g_current_bet - g_player_bets[seat];
     if (call_amt < 0) call_amt = 0;
+
+    if (g_gs.players[seat].name[0] != '\0')
+        snprintf(actor, sizeof(actor), "%s", g_gs.players[seat].name);
+    else
+        snprintf(actor, sizeof(actor), "Seat %d", seat + 1);
 
     if (strcmp(atype, "fold") == 0)
     {
         g_gs.players[seat].folded = 1;
         g_acted[seat]             = true;
+        snprintf(summary, sizeof(summary), "%s folded", actor);
     }
     else if (strcmp(atype, "check") == 0)
     {
         g_acted[seat] = true;
+        snprintf(summary, sizeof(summary), "%s checked", actor);
     }
     else if (strcmp(atype, "call") == 0)
     {
@@ -116,6 +135,7 @@ static void serverApplyAction(int seat, const char *atype, int amount)
         g_player_bets[seat]       += payment;
         g_gs.pot                  += payment;
         g_acted[seat]              = true;
+        snprintf(summary, sizeof(summary), "%s called %d", actor, payment);
     }
     else if (strcmp(atype, "raise") == 0)
     {
@@ -141,10 +161,16 @@ static void serverApplyAction(int seat, const char *atype, int amount)
                 g_acted[i] = false;
         }
         g_acted[seat] = true;
+        snprintf(summary, sizeof(summary), "%s raised %d", actor, raise_amt);
+    }
+    else
+    {
+        snprintf(summary, sizeof(summary), "%s acted", actor);
     }
 
     fprintf(stderr, "[ACTION] seat %d: %s %d  pot=%d\n",
             seat, atype, amount, g_gs.pot);
+    return summary;
 }
 
 // resets bets, advances phase, deals community cards, triggers showdown if needed
@@ -498,6 +524,7 @@ static gboolean poll_tick(gpointer data)
     std::string               payload;
     std::string               rest;
     std::string               atype;
+    std::string               actionSummary;
     int                       i;
     int                       s;
     int                       amount;
@@ -677,7 +704,9 @@ static gboolean poll_tick(gpointer data)
                             try { amount = std::stoi(rest.substr(colon + 1)); }
                             catch (...) { amount = 0; }
                         }
-                        serverApplyAction(g_gs.current_seat, atype.c_str(), amount);
+                        actionSummary = serverApplyAction(g_gs.current_seat, atype.c_str(), amount);
+                        if (!actionSummary.empty())
+                            serverBroadcastLastAction(actionSummary.c_str());
                         serverAdvanceTurn();
                         changed = false;
                     }
@@ -710,7 +739,9 @@ static gboolean poll_tick(gpointer data)
                 default:               atype = "check"; amount = 0;        break;
             }
 
-            serverApplyAction(seat, atype.c_str(), amount);
+            actionSummary = serverApplyAction(seat, atype.c_str(), amount);
+            if (!actionSummary.empty())
+                serverBroadcastLastAction(actionSummary.c_str());
             g_bot_delay = 8; // ~800ms between bot actions
             serverAdvanceTurn();
             changed = false;

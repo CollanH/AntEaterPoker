@@ -51,6 +51,8 @@ struct GameUI{
     GtkWidget *communityBox = nullptr; 
     GtkWidget *potLabel = nullptr; 
     GtkWidget *phaseLabel = nullptr; 
+    GtkWidget *lastActionOverlay = nullptr;
+    GtkWidget *lastActionLabel = nullptr;
     GtkWidget *turnTimerLabel = nullptr; 
     GtkWidget *foldBtn = nullptr; 
     GtkWidget *callBtn = nullptr; 
@@ -64,6 +66,7 @@ struct GameUI{
     GtkWidget *seatNameLabels[MAX_PLAYERS] = {}; 
     GtkWidget *seatPtsLabels[MAX_PLAYERS] = {}; 
     GtkWidget *cardImages[MAX_PLAYERS][7] = {}; 
+    guint lastActionSourceID = 0;
     guint timersourceID = 0; 
     int secondsRemaining = 0; 
     int mySeat = 0; 
@@ -85,6 +88,7 @@ void guiWaitRoom(WaitingRoomUI *ui);
 void guiUpdateWaitRoom(const GameState *gs);
 void guiStartTimer(GameUI *ui, int seconds); 
 void guiSwitchTo(const char *page);
+void guiSetLastAction(GameUI *ui, const char *message);
 
 //screen builders
 LoginUI *guiBuildLogin(Client *client);

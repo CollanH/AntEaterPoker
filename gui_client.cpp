@@ -48,16 +48,25 @@ static const char *STYLES =
     ".seat-label { background-color: #76B900; color: #000000;"
     "  font-size: 11px; font-weight: bold; padding: 2px 6px;"
     "  border-radius: 3px; }"
+    ".seat-box { background-color: rgba(255, 255, 255, 0.18);"
+    "  border-radius: 8px; padding: 6px; }"
+    ".seat-box.active-turn { background-color: #E8D17A;"
+    "  border: 2px solid #8A6A00; }"
+    ".seat-box.folded-seat { background-color: rgba(90, 90, 90, 0.35);"
+    "  border: 2px solid rgba(60, 60, 60, 0.7); }"
 
     "#pot-label { font-size: 22px; font-weight: bold; color: #000000; }"
 
     "#phase-label { font-size: 12px; color: #424242; }"
 
     "#turn-timer { font-size: 16px; font-weight: bold; color: #000000; }"
-    
+     
     "#winner-overlay { background-color: #76B900; border-radius: 4px;"
     "  padding: 8px 24px; }"
     "#winner-label { font-size: 18px; font-weight: bold; color: #000000; }"
+    ".status-overlay { background-color: #76B900; border-radius: 4px;"
+    "  padding: 8px 24px; }"
+    ".status-overlay-label { font-size: 18px; font-weight: bold; color: #000000; }"
 
     "#wait-status { background-color: #76B900; color: #000000;"
     "  font-size: 13px; font-weight: bold; padding: 6px 16px;"
@@ -693,6 +702,7 @@ GameUI *guiBuildGame(Client *client) {
 
     for(int i = 0; i<MAX_PLAYERS; ++i) {
         ui->seatBoxes[i] = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2); 
+        gtk_style_context_add_class(gtk_widget_get_style_context(ui->seatBoxes[i]), "seat-box");
         gtk_widget_set_halign(ui->seatBoxes[i], pos[i].ha); 
         gtk_widget_set_valign(ui->seatBoxes[i], pos[i].va); 
         gtk_widget_set_margin_start(ui->seatBoxes[i], static_cast<int>(pos[i].ml * 340)); 
@@ -703,6 +713,7 @@ GameUI *guiBuildGame(Client *client) {
         std::snprintf(ptsTxt, sizeof(ptsTxt), "- pts"); 
 
         ui->seatNameLabels[i] = gtk_label_new(nameTxt); 
+        gtk_style_context_add_class(gtk_widget_get_style_context(ui->seatNameLabels[i]), "seat-name");
         ui->seatPtsLabels[i] = gtk_label_new(ptsTxt); 
         gtk_style_context_add_class(gtk_widget_get_style_context(ui->seatPtsLabels[i]), "seat-pts"); 
         gtk_box_pack_start(GTK_BOX(ui->seatBoxes[i]), ui->seatNameLabels[i], FALSE, FALSE, 0); 
@@ -732,6 +743,17 @@ GameUI *guiBuildGame(Client *client) {
     gtk_widget_set_name(ui->winnerLabel, "winner-label"); 
     gtk_box_pack_start(GTK_BOX(ui->winnerOverlay), ui->winnerLabel, FALSE, FALSE, 0); 
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), ui->winnerOverlay); 
+
+    ui->lastActionOverlay = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_style_context_add_class(
+        gtk_widget_get_style_context(ui->lastActionOverlay), "status-overlay");
+    gtk_widget_set_halign(ui->lastActionOverlay, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(ui->lastActionOverlay, GTK_ALIGN_CENTER);
+    ui->lastActionLabel = gtk_label_new("");
+    gtk_style_context_add_class(
+        gtk_widget_get_style_context(ui->lastActionLabel), "status-overlay-label");
+    gtk_box_pack_start(GTK_BOX(ui->lastActionOverlay), ui->lastActionLabel, FALSE, FALSE, 0);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), ui->lastActionOverlay);
 
     //action button bar
     GtkWidget *btnBar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10); 
@@ -770,6 +792,7 @@ GameUI *guiBuildGame(Client *client) {
 
     gtk_widget_show_all(root); 
     gtk_widget_hide(ui->winnerOverlay); 
+    gtk_widget_hide(ui->lastActionOverlay);
 
     gtk_stack_add_named(GTK_STACK(gStack), root, "game");
     ui->window = root;
@@ -800,6 +823,8 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
 
     // hide/show seat boxes — only show seats that are actually in the game
     for (int i = 0; i < MAX_PLAYERS; i++) {
+        gtk_style_context_remove_class(
+            gtk_widget_get_style_context(ui->seatBoxes[i]), "active-turn");
         if (i < gs->num_players && gs->players[i].connected)
             gtk_widget_show(ui->seatBoxes[i]);
         else
@@ -809,10 +834,28 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
     //perseat update
     for (int i = 0; i < gs->num_players && i < MAX_PLAYERS; ++i) {
         const Player &p = gs->players[i];
+        GtkStyleContext *seatCtx = gtk_widget_get_style_context(ui->seatBoxes[i]);
+        const bool isCurrentTurn = (gs->phase != SHOWDOWN) && (gs->current_seat == i);
+        const bool isDealer = (gs->dealer_seat == i);
+        const bool isFolded = (p.folded != 0);
         if (!p.connected) continue;
 
-        gtk_label_set_text(GTK_LABEL(ui->seatNameLabels[i]), p.name);
-        std::snprintf(buf,sizeof(buf), "%d pts", p.points);
+        gtk_style_context_remove_class(seatCtx, "folded-seat");
+        if (isCurrentTurn) {
+            gtk_style_context_add_class(seatCtx, "active-turn");
+        }
+        if (isFolded) {
+            gtk_style_context_add_class(seatCtx, "folded-seat");
+        }
+
+        std::string seatName;
+        if (isCurrentTurn) seatName += "[TURN] ";
+        if (isDealer) seatName += "[DEALER] ";
+        seatName += p.name;
+        if (isFolded) seatName += " [FOLDED]";
+        gtk_label_set_text(GTK_LABEL(ui->seatNameLabels[i]), seatName.c_str());
+
+        std::snprintf(buf,sizeof(buf), "%d pts%s", p.points, isDealer ? "  | Dealer" : "");
         gtk_label_set_text(GTK_LABEL(ui->seatPtsLabels[i]), buf);
 
         bool showFaceUp = (i == mySeat) || (gs->phase == SHOWDOWN);
@@ -872,8 +915,43 @@ void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon) {
     char buf[128]; 
     std::snprintf(buf, sizeof(buf), "%s wins %d pts!", winnerName, pointsWon);
     gtk_label_set_text(GTK_LABEL(ui->winnerLabel), buf);
+    if (ui->lastActionSourceID != 0) {
+        g_source_remove(ui->lastActionSourceID);
+        ui->lastActionSourceID = 0;
+    }
+    if (ui->lastActionOverlay)
+        gtk_widget_hide(ui->lastActionOverlay);
     gtk_widget_show(ui->winnerOverlay);
     disableActionBtn(ui);
+}
+
+void guiSetLastAction(GameUI *ui, const char *message)
+{
+    if (!ui || !ui->lastActionLabel || !message) return;
+    gtk_label_set_text(GTK_LABEL(ui->lastActionLabel), message);
+    if (!ui->lastActionOverlay) return;
+
+    if (ui->lastActionSourceID != 0) {
+        g_source_remove(ui->lastActionSourceID);
+        ui->lastActionSourceID = 0;
+    }
+
+    if (message[0] == '\0') {
+        gtk_widget_hide(ui->lastActionOverlay);
+        return;
+    }
+
+    gtk_widget_show(ui->lastActionOverlay);
+    ui->lastActionSourceID = g_timeout_add(1000,
+                                           [](gpointer data) -> gboolean {
+                                               auto *toastUi = static_cast<GameUI *>(data);
+                                               if (!toastUi) return G_SOURCE_REMOVE;
+                                               toastUi->lastActionSourceID = 0;
+                                               if (toastUi->lastActionOverlay)
+                                                   gtk_widget_hide(toastUi->lastActionOverlay);
+                                               return G_SOURCE_REMOVE;
+                                           },
+                                           ui);
 }
 
 
