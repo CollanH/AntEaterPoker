@@ -76,11 +76,13 @@ struct GameUI{
     GtkWidget *seatNameLabels[MAX_PLAYERS] = {}; 
     GtkWidget *seatPtsLabels[MAX_PLAYERS] = {}; 
     GtkWidget *cardImages[MAX_PLAYERS][7] = {}; 
+    GtkWidget *handLabel = nullptr;       // abbreviated hand for local player
+    GtkWidget *communityLabel = nullptr;  // abbreviated board cards
     guint lastActionSourceID = 0;
-    guint timersourceID = 0; 
-    int secondsRemaining = 0; 
-    int mySeat = 0; 
-    int addPointsCount = 0; 
+    guint timersourceID = 0;
+    int secondsRemaining = 0;
+    int mySeat = 0;
+    int addPointsCount = 0;
 
     std::function<void(const std::string&, int)> onAction; 
 };

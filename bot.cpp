@@ -578,12 +578,29 @@ BotAction BotDecide(BotProfile profile, const GameState *gs, int seat, int callA
         botSeeded = true;
     }
 
+    BotAction action;
     switch (profile)
     {
-        case BOT_ZOTTY:   return zottyDecide(callAmount);
-        case BOT_ANITA:   return anitaDecide(gs, seat, callAmount);
-        case BOT_ALDRICH: return aldrichDecide(gs, seat, callAmount);
-        case BOT_ANTSY:   return antsyDecide(gs, seat);
-        default:          return zottyDecide(callAmount);
+        case BOT_ZOTTY:   action = zottyDecide(callAmount);          break;
+        case BOT_ANITA:   action = anitaDecide(gs, seat, callAmount); break;
+        case BOT_ALDRICH: action = aldrichDecide(gs, seat, callAmount); break;
+        case BOT_ANTSY:   action = antsyDecide(gs, seat);            break;
+        default:          action = zottyDecide(callAmount);           break;
     }
+
+    // Before the river, don't fold unless the call exceeds 2/3 of the bot's stack.
+    // Bots should see more cards before giving up — only large all-in pressure justifies an early fold.
+    if (action.type == BOT_ACTION_FOLD &&
+        gs->phase != RIVER && gs->phase != SHOWDOWN)
+    {
+        int chips = gs->players[seat].points;
+        bool hugeBet = (callAmount > 0 && chips > 0 && callAmount > chips * 2 / 3);
+        if (!hugeBet)
+        {
+            action.type   = (callAmount == 0) ? BOT_ACTION_CHECK : BOT_ACTION_CALL;
+            action.amount = 0;
+        }
+    }
+
+    return action;
 }

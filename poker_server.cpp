@@ -389,44 +389,31 @@ static void serverNextPhase(void)
     {
         g_gameState.phase = SHOWDOWN;
     }
-    else if(g_gameState.game_mode == SEVENSTUD){
-        /*
-        SEVEN CARD STUD: deal one more card to each active player per street
-        Streets: PREFLOP(3 cards dealt at start) -> FLOP -> TURN -> RIVER -> SHOWDOWN
-        Each street after PREFLOP adds 1 card to each player's hand
-        */
-       switch(g_gameState.phase){
-        case PREFLOP:
-            g_gameState.phase = FLOP;
-            break;
-        case FLOP:
-            g_gameState.phase = TURN;
-            break;
-            case TURN:
-            g_gameState.phase = RIVER;
-            break;
-            case RIVER:
-            g_gameState.phase = SHOWDOWN;
-            break;
-            default:
-            g_gameState.phase = SHOWDOWN;
-            break;
-       }
-       //deal one card to each active player if not at showdown
-       if(g_gameState.phase != SHOWDOWN){
-            DeckManager deck(g_gameState);
+    else if (g_gameState.game_mode == SEVENSTUD)
+    {
+        // 7-Card Stud: deal 1 card per street before advancing phase.
+        // Initial deal (dealHoleCards) gives 3 cards; each of the 4 street
+        // transitions adds 1, giving 3+4 = 7 by the time we reach SHOWDOWN.
+        if (g_gameState.phase != SHOWDOWN)
+        {
             for (int p = 0; p < MAX_PLAYERS; p++)
             {
                 if (!g_gameState.players[p].connected || g_gameState.players[p].folded)
                     continue;
-                if (g_gameState.players[p].hand_size >= 7)
+                if (g_gameState.players[p].hand_size >= 7 || g_gameState.deck_size <= 0)
                     continue;
-                // deal one card from top of deck
                 g_gameState.players[p].hand[g_gameState.players[p].hand_size] =
                     g_gameState.deck[g_gameState.deck_size - 1];
                 g_gameState.players[p].hand_size++;
                 g_gameState.deck_size--;
             }
+        }
+        switch (g_gameState.phase)
+        {
+            case PREFLOP: g_gameState.phase = FLOP;     break;
+            case FLOP:    g_gameState.phase = TURN;     break;
+            case TURN:    g_gameState.phase = RIVER;    break;
+            default:      g_gameState.phase = SHOWDOWN; break;
         }
     }
     else
@@ -1081,8 +1068,6 @@ static gboolean pollTick(gpointer data)
             }
             else if (payload.rfind("mode:", 0) == 0)
             {
-                if (g_gameActive)
-                    continue;
                 std::string modeName = payload.substr(5);
                 if      (modeName == "TEXASHOLDEM")   g_pendingMode = TEXASHOLDEM;
                 else if (modeName == "ANTEATER_MODE") g_pendingMode = ANTEATER_MODE;

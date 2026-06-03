@@ -104,6 +104,11 @@ static const char *STYLES =
     //seat name, pts, raise
     ".seat-name { font-size: 11px; color: #000000; font-weight: bold; }"
     ".seat-pts  { font-size: 10px; color: #000000; }"
+
+    //hand / board abbreviation strip
+    ".card-abbrev { font-size: 13px; font-weight: bold; color: #000000;"
+    "  font-family: monospace; }"
+    ".card-abbrev-dim { font-size: 12px; color: #555555; font-family: monospace; }"
     "combobox { background-color: #76B900; color: #000000;"
     "  border-radius: 4px; border: none; font-size: 13px; }";
     ;
@@ -190,13 +195,35 @@ static const char *suitStr (int suit) {
 }
 
 
-//building card image
+// card abbreviation helpers — used for the hand/board text strip
+static std::string cardAbbrev(int rank, int suit)
+{
+    if (rank >= 14) return "JKR";  // joker — no suit shown
+    static const char *rA[] = { "?","A","2","3","4","5","6","7","8","9","10","J","Q","K" };
+    static const char *sA[] = { "S","C","H","D","A" };
+    std::string s;
+    s += (rank >= 1 && rank <= 13) ? rA[rank] : "?";
+    s += (suit >= 0 && suit <= 4)  ? sA[suit] : "?";
+    return s;
+}
+
+static std::string handAbbrev(const Card *cards, int n)
+{
+    std::string result;
+    for (int i = 0; i < n; i++) {
+        if (i > 0) result += " ";
+        result += cardAbbrev(cards[i].rank, cards[i].suit);
+    }
+    return result;
+}
+
+//building card image — files live in per-suit subfolders; Anteater images use "A" suffix
 static std::string cardImagePath(int rank, int suit) {
-    std::string path = "pokerCards/"; 
-    path += rankToName(rank); 
-    path += suitToName(suit); 
-    path += ".png"; 
-    return path; 
+    static const char *folders[]  = { "Spades",  "Clubs",  "Hearts",  "Diamonds",  "Anteater" };
+    static const char *suffixes[] = { "Spade",   "Club",   "Heart",   "Diamond",   "A"        };
+    const char *folder = (suit >= 0 && suit <= 4) ? folders[suit]  : "Spades";
+    const char *suffix = (suit >= 0 && suit <= 4) ? suffixes[suit] : "Spade";
+    return std::string("pokerCards/") + folder + "/" + rankToName(rank) + suffix + ".png";
 }
 
 //gtk widget
@@ -532,21 +559,29 @@ static void onSeatCheckToggled(GtkWidget *btn, gpointer data) {
 
 static void onStartGameClicked(GtkWidget * /*btn*/, gpointer data) {
     auto *ui = static_cast<BotSeatsUI *>(data);
-    // build "EVENT pvai:BOT1,BOT2,..." in seat order (seat 2, 3, ...)
-    std::string cmd = "EVENT pvai:";
-    for (int s = 0; s < ui->numBots; s++) {
-        for (int b = 0; b < 4; b++) {
-            if (ui->seatChecks[b][s] &&
-                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(ui->seatChecks[b][s])))
-            {
-                if (s > 0) cmd += ",";
-                cmd += BOT_NAMES[b];
-                break;
+
+    if (clientIsConnected(gClient)) {
+        // resend mode right before pvai so the server always uses the correct deck,
+        // even if an earlier EVENT mode: was dropped while g_gameActive was still true
+        static const char *modeNames[] = { "TEXASHOLDEM", "ANTEATER_MODE", "OMAHA", "SEVENSTUD" };
+        gClient->send_line(std::string("EVENT mode:") + modeNames[ui->selectedMode]);
+
+        // build "EVENT pvai:BOT1,BOT2,..." in seat order (seat 2, 3, ...)
+        std::string cmd = "EVENT pvai:";
+        for (int s = 0; s < ui->numBots; s++) {
+            for (int b = 0; b < 4; b++) {
+                if (ui->seatChecks[b][s] &&
+                    gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(ui->seatChecks[b][s])))
+                {
+                    if (s > 0) cmd += ",";
+                    cmd += BOT_NAMES[b];
+                    break;
+                }
             }
         }
-    }
-    if (clientIsConnected(gClient))
         gClient->send_line(cmd);
+    }
+
     if (!gGameUI) gGameUI = guiBuildGame(gClient);
     switchTo("game");
 }
@@ -933,8 +968,22 @@ GameUI *guiBuildGame(Client *client) {
     gtk_box_pack_start(GTK_BOX(ui->lastActionOverlay), ui->lastActionLabel, FALSE, FALSE, 0);
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), ui->lastActionOverlay);
 
+    // hand / board abbreviation strip between felt and buttons
+    GtkWidget *infoBar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+    gtk_widget_set_halign(infoBar, GTK_ALIGN_CENTER);
+
+    ui->communityLabel = gtk_label_new("");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->communityLabel), "card-abbrev-dim");
+    gtk_box_pack_start(GTK_BOX(infoBar), ui->communityLabel, FALSE, FALSE, 0);
+
+    ui->handLabel = gtk_label_new("");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->handLabel), "card-abbrev");
+    gtk_box_pack_start(GTK_BOX(infoBar), ui->handLabel, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(root), infoBar, FALSE, FALSE, 0);
+
     //action button bar
-    GtkWidget *btnBar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10); 
+    GtkWidget *btnBar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_widget_set_halign(btnBar, GTK_ALIGN_CENTER); 
     gtk_box_pack_start(GTK_BOX(root), btnBar, FALSE, FALSE, 4); 
 
@@ -1098,9 +1147,14 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
             gtk_widget_show_all(GTK_WIDGET(newCard));
         }
 
-        //rehide slots beyond maxSlots after show_all may have revealed them
-        for(int j = maxSlots; j < 7; j++){
-            if(ui->cardImages[i][j])
+        // rehide slots beyond maxSlots after show_all may have revealed them
+        for (int j = maxSlots; j < 7; j++) {
+            if (ui->cardImages[i][j])
+                gtk_widget_hide(ui->cardImages[i][j]);
+        }
+        // also hide undealt slots within the valid range
+        for (int j = cardsToShow; j < maxSlots; j++) {
+            if (ui->cardImages[i][j])
                 gtk_widget_hide(ui->cardImages[i][j]);
         }
     }
@@ -1122,21 +1176,40 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
         else
             gtk_widget_hide(ui->bustedOverlay);
     }
-     // hide community box entirely for SEVENSTUD
-    if(gs->game_mode == SEVENSTUD)
+    // hide community box entirely for SEVENSTUD
+    if (gs->game_mode == SEVENSTUD)
         gtk_widget_hide(ui->communityBox);
     else
         gtk_widget_show(ui->communityBox);
-    //community cards
+
+    // community cards
     int numCommunity = 0;
-    //----ADDED BY YANI----------
-    //SevenStud has no community cards
-   if(gs->game_mode != SEVENSTUD){
-    if(gs->phase == FLOP)    numCommunity = 3;
-    else if(gs->phase == TURN)  numCommunity = 4;
-    else if(gs->phase == RIVER || 
-            gs->phase == SHOWDOWN) numCommunity = 5;
-}
+    if (gs->game_mode != SEVENSTUD) {
+        if      (gs->phase == FLOP)                          numCommunity = 3;
+        else if (gs->phase == TURN)                          numCommunity = 4;
+        else if (gs->phase == RIVER || gs->phase == SHOWDOWN) numCommunity = 5;
+    }
+
+    // update abbreviation labels
+    if (ui->handLabel) {
+        const Player &me = gs->players[mySeat];
+        if (mySeat >= 0 && mySeat < MAX_PLAYERS && me.connected && me.hand_size > 0) {
+            gtk_label_set_text(GTK_LABEL(ui->handLabel),
+                               ("Hand: " + handAbbrev(me.hand, me.hand_size)).c_str());
+            gtk_widget_show(ui->handLabel);
+        } else {
+            gtk_widget_hide(ui->handLabel);
+        }
+    }
+    if (ui->communityLabel) {
+        if (numCommunity > 0) {
+            gtk_label_set_text(GTK_LABEL(ui->communityLabel),
+                               ("Board: " + handAbbrev(gs->community, numCommunity) + "  |  ").c_str());
+            gtk_widget_show(ui->communityLabel);
+        } else {
+            gtk_widget_hide(ui->communityLabel);
+        }
+    }
 
     GList *children = gtk_container_get_children(GTK_CONTAINER(ui->communityBox)); 
     GList *iter = children; 
