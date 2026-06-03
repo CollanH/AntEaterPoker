@@ -202,7 +202,8 @@ static std::string cardImagePath(int rank, int suit) {
 //gtk widget
 static GtkWidget *makeCard(int rank, int suit, bool faceDown) {
     GtkWidget *frame = gtk_frame_new(nullptr); 
-    gtk_widget_set_size_request(frame, 72,100);
+    // use smaller size when small=true for SEVENSTUD
+    gtk_widget_set_size_request(frame, small ? 40 : 72, small ? 56 : 100);
     GtkStyleContext *ctx = gtk_widget_get_style_context(frame);
     
     if (faceDown) {
@@ -1064,13 +1065,15 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
             }
         }
 
+        bool smallCard = (gs->game_mode == SEVENSTUD);
+
         for (int j = 0; j < cardsToShow; ++j) {
             if (!ui->cardImages[i][j]) continue;
             GtkWidget *cardRow = gtk_widget_get_parent(ui->cardImages[i][j]);
             if (!cardRow) continue;
             gtk_container_remove(GTK_CONTAINER(cardRow), GTK_WIDGET(ui->cardImages[i][j]));
 
-            GtkWidget *newCard = makeCard(p.hand[j].rank, p.hand[j].suit, !showFaceUp);
+            GtkWidget *newCard = makeCard(p.hand[j].rank, p.hand[j].suit, !showFaceUp, smallCard);
             ui->cardImages[i][j] = newCard;
             gtk_box_pack_start(GTK_BOX(cardRow), GTK_WIDGET(newCard), gboolean(FALSE), gboolean(FALSE), guint(0));
             gtk_widget_show_all(GTK_WIDGET(newCard));
@@ -1094,7 +1097,11 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
         else
             gtk_widget_hide(ui->bustedOverlay);
     }
-
+     // hide community box entirely for SEVENSTUD
+    if(gs->game_mode == SEVENSTUD)
+        gtk_widget_hide(ui->communityBox);
+    else
+        gtk_widget_show(ui->communityBox);
     //community cards
     int numCommunity = 0;
     //----ADDED BY YANI----------
