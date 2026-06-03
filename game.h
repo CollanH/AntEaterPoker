@@ -20,7 +20,8 @@ typedef enum {
     STRAIGHT_FLUSH,
     ANTEATER_STRAIGHT_FLUSH, // consecutive Anteater suit — beats straight flush, loses to royal
     ROYAL_FLUSH,
-    ANTEATER_ROYAL_FLUSH     // A-K-Q-J-10 all Anteater — ultimate hand
+    ANTEATER_ROYAL_FLUSH,    // A-K-Q-J-10 all Anteater suit
+    HAND_67                  // both jokers in the same 5-card hand (ANTEATER_MODE only)
 } HandRank;
 
 // Compare v[0] first (hand rank), then v[1]-v[5] as tiebreakers in order

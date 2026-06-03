@@ -405,20 +405,21 @@ BotAction zottyDecide(int callAmount)
 }
 
 //rough equity estimates per hand rank — Anita uses these instead of Monte Carlo
-static const double ANITA_EQUITY[13] = {
+static const double ANITA_EQUITY[14] = {
     0.20, //HIGH_CARD
     0.55, //PAIR
     0.70, //TWO_PAIR
     0.80, //THREE_OF_A_KIND
     0.85, //STRAIGHT
     0.85, //FLUSH
+    0.88, //ANTEATER_FLUSH
     0.90, //FULL_HOUSE
     0.95, //FOUR_OF_A_KIND
     0.97, //STRAIGHT_FLUSH
+    0.98, //ANTEATER_STRAIGHT_FLUSH
     0.99, //ROYAL_FLUSH
-    0.99, //ANTEATER_FLUSH
-    0.99, //ANTEATER_STRAIGHT_FLUSH
-    1.00  //ANTEATER_ROYAL_FLUSH
+    1.00, //ANTEATER_ROYAL_FLUSH
+    1.00  //HAND_67
 };
 
 //Anita (The Strategist): hand rank + pot odds — smarter than Zotty, no Monte Carlo

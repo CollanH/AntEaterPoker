@@ -253,6 +253,14 @@ HandScore EvalFive(Card cards[5], GameMode mode)
             jokerSlot[jokerCount++] = i;
     }
 
+    // both jokers in the same 5-card hand in Anteater mode = the 67 hand
+    if (jokerCount == 2 && mode == ANTEATER_MODE)
+    {
+        HandScore s67 = {};
+        s67.v[0] = HAND_67;
+        return s67;
+    }
+
     if (jokerCount == 0)
         return evalFiveRaw(sub, mode);
 

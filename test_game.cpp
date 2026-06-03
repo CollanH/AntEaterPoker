@@ -221,6 +221,44 @@ void testEvalAnteaterRoyalFlush()
     printf("PASS: testEvalAnteaterRoyalFlush\n");
 }
 
+// both jokers in the same hand = HAND_67, beats Anteater Royal Flush
+void testEval67Hand()
+{
+    Card      hand[5];
+    HandScore s67;
+    HandScore sarf;
+
+    // joker 1 (rank 14) + joker 2 (rank 15) + three random cards
+    hand[0] = makeCard(14, ANTEATER);
+    hand[1] = makeCard(15, ANTEATER);
+    hand[2] = makeCard(3,  SPADES);
+    hand[3] = makeCard(7,  HEARTS);
+    hand[4] = makeCard(2,  CLUBS);
+    s67 = EvalFive(hand, ANTEATER_MODE);
+    assert(s67.v[0] == HAND_67);
+
+    // Anteater Royal Flush for comparison
+    hand[0] = makeCard(1,  ANTEATER);
+    hand[1] = makeCard(13, ANTEATER);
+    hand[2] = makeCard(12, ANTEATER);
+    hand[3] = makeCard(11, ANTEATER);
+    hand[4] = makeCard(10, ANTEATER);
+    sarf = EvalFive(hand, ANTEATER_MODE);
+    assert(sarf.v[0] == ANTEATER_ROYAL_FLUSH);
+    assert(s67 > sarf);
+
+    // does NOT trigger in Texas Hold'em even with joker ranks
+    hand[0] = makeCard(14, ANTEATER);
+    hand[1] = makeCard(15, ANTEATER);
+    hand[2] = makeCard(3,  SPADES);
+    hand[3] = makeCard(7,  HEARTS);
+    hand[4] = makeCard(2,  CLUBS);
+    HandScore sholdem = EvalFive(hand, TEXASHOLDEM);
+    assert(sholdem.v[0] != HAND_67);
+
+    printf("PASS: testEval67Hand  both jokers = HAND_67, beats Anteater Royal Flush, not valid in Hold'em\n");
+}
+
 // ── HandScore ordering tests ─────────────────────────────────────────────────
 
 void testHandOrdering()
@@ -510,6 +548,7 @@ int main()
     testEvalHighCard();
     testEvalAnteaterFlushBeatsFlush();
     testEvalAnteaterRoyalFlush();
+    testEval67Hand();
 
     printf("\n=== HandScore ordering ===\n");
     testHandOrdering();

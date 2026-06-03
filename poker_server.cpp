@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cstdio>
 #include <string>
+#include <sstream>
 
 static Server     server(MAX_PLAYERS);
 static ServerUI  *g_ui            = nullptr;
@@ -643,17 +644,21 @@ void ServerEndGame(void)
     for (int i = 0; i < (int)fds.size(); i++)
         server.send_line_to(fds[i], "END");
 
-    // clear all player hands and reset game state, keep connections
+    // clear all player hands; fully evict bots so the next pvai can start fresh
     for (s = 0; s < MAX_PLAYERS; s++)
     {
         g_gameState.players[s].hand_size = 0;
         g_gameState.players[s].folded    = 0;
-        g_playerBets[s]          = 0;
-        g_acted[s]                = false;
+        g_playerBets[s]                  = 0;
+        g_acted[s]                       = false;
         if (g_isBot[s])
         {
             g_gameState.players[s].connected = 0;
-            g_isBot[s]               = false;
+            g_gameState.players[s].points   = 0;
+            g_gameState.players[s].seat     = s;
+            memset(g_gameState.players[s].name, 0, sizeof(g_gameState.players[s].name));
+            g_isBot[s]           = false;
+            g_botProfile[s]      = BOT_ZOTTY;
             g_gameState.num_players--;
         }
     }
@@ -862,11 +867,9 @@ static gboolean pollTick(gpointer data)
     int                       s;
     int                       amount;
     int                       seat;
-    int                       added;
     size_t                    colon;
     bool                      changed;
     BotAction                 ba;
-    BotProfile                profile;
 
     (void)data;
     changed = false;
@@ -1066,26 +1069,33 @@ static gboolean pollTick(gpointer data)
             {
                 if (g_gameActive)
                     continue;
-                std::string diff = payload.substr(5);
-                if      (diff == "easy")   profile = BOT_ZOTTY;
-                else if (diff == "medium") profile = BOT_ANITA;
-                else                       profile = BOT_ALDRICH;
-
-                added = 0;
-                for (s = 0; s < MAX_PLAYERS && added < 3; s++)
+                std::string botList = payload.substr(5);
+                // parse comma-separated bot names: ZOTTY,ANITA,ALDRICH,...
+                // each entry fills seats 1, 2, 3, ... in order (seat 0 = human)
                 {
-                    if (!g_gameState.players[s].connected)
+                    std::istringstream ss(botList);
+                    std::string token;
+                    int seatIdx = 1;
+                    while (std::getline(ss, token, ',') && seatIdx < MAX_PLAYERS)
                     {
-                        g_isBot[s]                  = true;
-                        g_botProfile[s]             = profile;
-                        g_gameState.players[s].connected    = 1;
-                        g_gameState.players[s].seat         = s;
-                        g_gameState.players[s].points       = 500;
-                        snprintf(g_gameState.players[s].name,
-                                 sizeof(g_gameState.players[s].name),
-                                 "Bot %d", s + 1);
+                        BotProfile  bp;
+                        const char *botName;
+                        if      (token == "ZOTTY")   { bp = BOT_ZOTTY;   botName = "Zotty";   }
+                        else if (token == "ANITA")   { bp = BOT_ANITA;   botName = "Anita";   }
+                        else if (token == "ALDRICH") { bp = BOT_ALDRICH; botName = "Aldrich"; }
+                        else if (token == "ANTSY")   { bp = BOT_ANTSY;   botName = "Antsy";   }
+                        else { seatIdx++; continue; }
+
+                        g_isBot[seatIdx]                        = true;
+                        g_botProfile[seatIdx]                   = bp;
+                        g_gameState.players[seatIdx].connected  = 1;
+                        g_gameState.players[seatIdx].seat       = seatIdx;
+                        g_gameState.players[seatIdx].points     = 500;
+                        snprintf(g_gameState.players[seatIdx].name,
+                                 sizeof(g_gameState.players[seatIdx].name),
+                                 "%s", botName);
                         g_gameState.num_players++;
-                        added++;
+                        seatIdx++;
                     }
                 }
                 ServerStartGame();

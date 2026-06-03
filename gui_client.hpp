@@ -26,14 +26,21 @@ struct GameModeUI {
 };
 
 struct SetupUI {
-    GtkWidget *window = nullptr; 
-    GtkWidget *pvpBtn = nullptr; 
-    GtkWidget *pvaiBtn = nullptr; 
-    GtkWidget *easyBtn = nullptr; 
-    GtkWidget *mediumBtn = nullptr; 
-    GtkWidget *hardBtn = nullptr; 
-    GtkWidget *difficultyBox = nullptr; 
-    GameMode selectedMode = TEXASHOLDEM; 
+    GtkWidget *window = nullptr;
+    GtkWidget *pvpBtn = nullptr;
+    GtkWidget *pvaiBtn = nullptr;
+    GtkWidget *botCountBox = nullptr;
+    GtkWidget *botCountSpin = nullptr;
+    GtkWidget *goBotBtn = nullptr;
+    GameMode selectedMode = TEXASHOLDEM;
+};
+
+struct BotSeatsUI {
+    GtkWidget *window = nullptr;
+    GtkWidget *startBtn = nullptr;
+    GtkWidget *seatChecks[4][6] = {};  // [botIdx 0-3][seatOffset 0-5 for seats 2-7]
+    int numBots = 1;
+    GameMode selectedMode = TEXASHOLDEM;
 };
 
 struct WaitingRoomUI {
@@ -98,10 +105,11 @@ void guiSetLastAction(GameUI *ui, const char *message);
 
 //screen builders
 LoginUI *guiBuildLogin(Client *client);
-GameModeUI *guiBuildModeSelect(); 
-SetupUI *guiBuildSetup(GameMode mode); 
-WaitingRoomUI *guiBuildWaitRoom(); 
-GameUI *guiBuildGame(Client *client); 
+GameModeUI *guiBuildModeSelect();
+SetupUI *guiBuildSetup(GameMode mode);
+BotSeatsUI *guiBuildBotSeats(int numBots, GameMode mode);
+WaitingRoomUI *guiBuildWaitRoom();
+GameUI *guiBuildGame(Client *client);
 GameUI* guiGetGameUI();
 
 

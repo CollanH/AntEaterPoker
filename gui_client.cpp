@@ -79,18 +79,27 @@ static const char *STYLES =
     "#wait-timer { font-size: 20px; font-weight: normal; color: #000000; }"
     "#wait-title { font-size: 26px; font-weight: normal; color: #000000; }"
 
-    //login screen 
+    //login screen
     "#login-title { font-size: 24px; font-weight: normal; color: #3949AB; }"
     "#label-username { font-size: 14px; color: #3949AB; }"
     "#label-password { font-size: 14px; color: #3949AB; }"
-    "entry { background-color: transparent; color: #000000;"
+    // scope entry styling to login form only so GtkSpinButton isn't affected
+    "#login-form entry { background-color: transparent; color: #000000;"
     "  border: none; border-bottom: 2px solid #C8A000;"
     "  border-radius: 0px; padding: 4px 2px; font-size: 13px; }"
-    "entry:focus { border-bottom-color: #3949AB; }"
+    "#login-form entry:focus { border-bottom-color: #3949AB; }"
     "#error-label { color: #B71C1C; font-size: 12px; }"
 
-    //mode screen 
+    //mode screen
     "#screen-title { font-size: 22px; font-weight: normal; color: #000000; }"
+
+    //bot seat selection cards
+    ".bot-card { background-color: #F5F2EA; border-radius: 14px;"
+    "  border: 1px solid #CCBFA0; padding: 12px; min-width: 260px; }"
+    ".bot-card-title { font-size: 13px; font-weight: bold; color: #000000; }"
+    ".bot-card-desc { font-size: 11px; color: #555555; }"
+    ".bot-card-body { background-color: #EDE9DF; border-radius: 8px;"
+    "  border: 1px solid #CCBFA0; padding: 10px; margin-top: 6px; }"
 
     //seat name, pts, raise
     ".seat-name { font-size: 11px; color: #000000; font-weight: bold; }"
@@ -99,14 +108,29 @@ static const char *STYLES =
     "  border-radius: 4px; border: none; font-size: 13px; }";
     ;
 
-static GtkWidget     *gWindow = nullptr;
-static GtkWidget     *gStack       = nullptr;  //screen switch
-static LoginUI       *gLoginUI    = nullptr;
-static GameModeUI    *gModeUI    = nullptr;
-static SetupUI       *gSetupUI    = nullptr;
-static WaitingRoomUI *gWaitUI     = nullptr;
-static GameUI        *gGameUI     = nullptr;
-static Client        *gClient      = nullptr;  // shared network client
+static GtkWidget     *gWindow   = nullptr;
+static GtkWidget     *gStack    = nullptr;
+static LoginUI       *gLoginUI  = nullptr;
+static GameModeUI    *gModeUI   = nullptr;
+static SetupUI       *gSetupUI  = nullptr;
+static BotSeatsUI    *gBotSeatsUI = nullptr;
+static WaitingRoomUI *gWaitUI   = nullptr;
+static GameUI        *gGameUI   = nullptr;
+static Client        *gClient   = nullptr;
+
+static const char *BOT_NAMES[4] = { "ZOTTY", "ANITA", "ALDRICH", "ANTSY" };
+static const char *BOT_DISPLAY[4] = {
+    "Zotty - The Chaos",
+    "Anita - The Strategist",
+    "Aldrich - The Expert",
+    "Antsy - The Gambler"
+};
+static const char *BOT_DESC[4] = {
+    "plays randomly, bluffs constantly,\nand folds unpredictably",
+    "plays solid standard poker, folds weak\nhands, calls pairs, raises strong hands",
+    "plays aggressively, calculates hand\nstrength carefully, and bluffs strategically",
+    "goes all in every round regardless\nof hand strength"
+};
 
 //helpers
 static bool clientIsConnected(const Client *client) {
@@ -264,10 +288,10 @@ LoginUI *guiBuildLogin(Client *client) {
     gtk_widget_set_valign(outer, GTK_ALIGN_CENTER);
  
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
-    gtk_widget_set_name(box, "screen-bg");
+    gtk_widget_set_name(box, "login-form");
     gtk_widget_set_size_request(box, 380, -1);
     gtk_box_pack_start(GTK_BOX(outer), box, FALSE, FALSE, 0);
-    
+
     GtkWidget *title = gtk_label_new("ANTEATER POKER Login");
     gtk_widget_set_name(title, "login-title");
     gtk_box_pack_start(GTK_BOX(box), title, FALSE, FALSE, 0);
@@ -385,54 +409,49 @@ void guiModeSelect(GameModeUI */*ui*/) {
 
 ///////////////////pvp and pvAI screen ////////////////
 static void onpvpClicked(GtkWidget * /*btn*/, gpointer /*data*/) {
-    if (clientIsConnected(gClient)) {
-        gClient->send_line("EVENT pvp"); 
-
-    }
-
-    gWaitUI = guiBuildWaitRoom(); 
-    guiWaitRoom(gWaitUI); 
+    if (clientIsConnected(gClient))
+        gClient->send_line("EVENT pvp");
+    gWaitUI = guiBuildWaitRoom();
+    guiWaitRoom(gWaitUI);
 }
 
 static void onpvaiClicked(GtkWidget * /*btn*/, gpointer data) {
-    auto *ui = static_cast<SetupUI *>(data); 
-    gtk_widget_show(ui->difficultyBox); 
+    auto *ui = static_cast<SetupUI *>(data);
+    gtk_widget_show(ui->botCountBox);
 }
 
-static void onDifficultyClicked(GtkWidget *btn, gpointer /*data*/) {
-    const char *label = gtk_button_get_label(GTK_BUTTON(btn)); 
-    std::string diff = "easy"; 
-    if (std::strstr(label, "Medium")) diff = "medium";
-    else if (std::strstr(label, "Hard")) diff = "hard";
-    
-    if (clientIsConnected(gClient)) {
-        gClient->send_line("EVENT pvai:" + diff); 
-    }
+static void onGoBotCount(GtkWidget * /*btn*/, gpointer data) {
+    auto *ui = static_cast<SetupUI *>(data);
+    int numBots = (int)gtk_spin_button_get_value(GTK_SPIN_BUTTON(ui->botCountSpin));
 
-    //going to game screen for p v ai 
-    if (!gGameUI) gGameUI = guiBuildGame(gClient); 
-    switchTo("game"); 
+    // destroy old bot_seats page if it exists so we can rebuild with new count
+    GtkWidget *old = gtk_stack_get_child_by_name(GTK_STACK(gStack), "bot_seats");
+    if (old) gtk_widget_destroy(old);
+    if (gBotSeatsUI) { delete gBotSeatsUI; gBotSeatsUI = nullptr; }
+
+    gBotSeatsUI = guiBuildBotSeats(numBots, ui->selectedMode);
+    switchTo("bot_seats");
 }
 
 SetupUI *guiBuildSetup(GameMode mode) {
-    auto *ui = new SetupUI{}; 
-    ui->selectedMode = mode; 
+    auto *ui = new SetupUI{};
+    ui->selectedMode = mode;
 
-     GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_halign(outer, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(outer, GTK_ALIGN_CENTER);
- 
+
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
     gtk_widget_set_name(box, "screen-bg");
-    gtk_widget_set_size_request(box, 380, -1);
+    gtk_widget_set_size_request(box, 420, -1);
     gtk_box_pack_start(GTK_BOX(outer), box, FALSE, FALSE, 0);
- 
+
     GtkWidget *title = gtk_label_new("Choose Player Mode");
     gtk_widget_set_name(title, "screen-title");
     gtk_box_pack_start(GTK_BOX(box), title, FALSE, FALSE, 0);
-    
-    ui->pvpBtn = gtk_button_new_with_label("Player vs Player"); 
-    ui->pvaiBtn = gtk_button_new_with_label("Player vs AI"); 
+
+    ui->pvpBtn  = gtk_button_new_with_label("Player vs Player");
+    ui->pvaiBtn = gtk_button_new_with_label("Player vs AI");
     gtk_style_context_add_class(gtk_widget_get_style_context(ui->pvpBtn),  "mode-btn");
     gtk_style_context_add_class(gtk_widget_get_style_context(ui->pvaiBtn), "mode-btn");
     g_signal_connect(ui->pvpBtn,  "clicked", G_CALLBACK(onpvpClicked),  nullptr);
@@ -440,35 +459,164 @@ SetupUI *guiBuildSetup(GameMode mode) {
     gtk_box_pack_start(GTK_BOX(box), ui->pvpBtn,  FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), ui->pvaiBtn, FALSE, FALSE, 0);
 
-    //subpanel on when pvai is clicked
-    ui->difficultyBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10); 
-    gtk_box_pack_start(GTK_BOX(ui->difficultyBox), gtk_label_new("Select Difficulty:"), FALSE, FALSE, 0); 
+    // bot count sub-panel — hidden until "Player vs AI" is clicked
+    ui->botCountBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_widget_set_halign(ui->botCountBox, GTK_ALIGN_CENTER);
 
-    struct {const char *label; GtkWidget **btn; } diffs[] = {
-        {"Easy", &ui->easyBtn }, {"Medium", &ui->mediumBtn }, {"Hard", &ui->hardBtn},
-    };
+    GtkWidget *countLbl = gtk_label_new("Select Number of Bots:");
+    gtk_widget_set_name(countLbl, "screen-title");
+    gtk_box_pack_start(GTK_BOX(ui->botCountBox), countLbl, FALSE, FALSE, 0);
 
-    for (auto &d : diffs) {
-        *d.btn = gtk_button_new_with_label(d.label);
-        gtk_style_context_add_class(
-            gtk_widget_get_style_context(*d.btn), "mode-btn");
-        g_signal_connect(*d.btn, "clicked",
-                         G_CALLBACK(onDifficultyClicked), nullptr);
-        gtk_box_pack_start(GTK_BOX(ui->difficultyBox), *d.btn, FALSE, FALSE, 0);
-    }
+    GtkAdjustment *adj = gtk_adjustment_new(1, 1, 6, 1, 1, 0);
+    ui->botCountSpin = gtk_spin_button_new(adj, 1, 0);
+    gtk_widget_set_size_request(ui->botCountSpin, 60, -1);
+    gtk_box_pack_start(GTK_BOX(ui->botCountBox), ui->botCountSpin, FALSE, FALSE, 0);
 
-    gtk_box_pack_start(GTK_BOX(box), ui->difficultyBox, FALSE, FALSE, 0); 
+    ui->goBotBtn = gtk_button_new_with_label("Go");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->goBotBtn), "mode-btn");
+    g_signal_connect(ui->goBotBtn, "clicked", G_CALLBACK(onGoBotCount), ui);
+    gtk_box_pack_start(GTK_BOX(ui->botCountBox), ui->goBotBtn, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(box), ui->botCountBox, FALSE, FALSE, 0);
 
     gtk_widget_show_all(outer);
-    gtk_widget_hide(ui->difficultyBox);
- 
+    gtk_widget_hide(ui->botCountBox);
+
     gtk_stack_add_named(GTK_STACK(gStack), outer, "setup");
     ui->window = outer;
     return ui;
 }
 
-void guiGameType(SetupUI */*ui*/){
-    switchTo ("setup"); 
+void guiGameType(SetupUI */*ui*/) {
+    switchTo("setup");
+}
+
+///////////////////bot seat selection screen ////////////////
+
+struct SeatCheckCbData { BotSeatsUI *ui; int botIdx; int seatIdx; };
+
+static void validateStartBtn(BotSeatsUI *ui) {
+    for (int s = 0; s < ui->numBots; s++) {
+        bool found = false;
+        for (int b = 0; b < 4; b++) {
+            if (ui->seatChecks[b][s] &&
+                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(ui->seatChecks[b][s])))
+            {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            gtk_widget_set_sensitive(ui->startBtn, FALSE);
+            return;
+        }
+    }
+    gtk_widget_set_sensitive(ui->startBtn, TRUE);
+}
+
+static void onSeatCheckToggled(GtkWidget *btn, gpointer data) {
+    auto *cb = static_cast<SeatCheckCbData *>(data);
+    BotSeatsUI *ui = cb->ui;
+    if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(btn))) {
+        // enforce mutual exclusion: uncheck same seat in all other bots
+        for (int b = 0; b < 4; b++) {
+            if (b != cb->botIdx && ui->seatChecks[b][cb->seatIdx]) {
+                gtk_toggle_button_set_active(
+                    GTK_TOGGLE_BUTTON(ui->seatChecks[b][cb->seatIdx]), FALSE);
+            }
+        }
+    }
+    validateStartBtn(ui);
+}
+
+static void onStartGameClicked(GtkWidget * /*btn*/, gpointer data) {
+    auto *ui = static_cast<BotSeatsUI *>(data);
+    // build "EVENT pvai:BOT1,BOT2,..." in seat order (seat 2, 3, ...)
+    std::string cmd = "EVENT pvai:";
+    for (int s = 0; s < ui->numBots; s++) {
+        for (int b = 0; b < 4; b++) {
+            if (ui->seatChecks[b][s] &&
+                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(ui->seatChecks[b][s])))
+            {
+                if (s > 0) cmd += ",";
+                cmd += BOT_NAMES[b];
+                break;
+            }
+        }
+    }
+    if (clientIsConnected(gClient))
+        gClient->send_line(cmd);
+    if (!gGameUI) gGameUI = guiBuildGame(gClient);
+    switchTo("game");
+}
+
+BotSeatsUI *guiBuildBotSeats(int numBots, GameMode mode) {
+    auto *ui = new BotSeatsUI{};
+    ui->numBots = numBots;
+    ui->selectedMode = mode;
+
+    GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
+    gtk_widget_set_halign(outer, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(outer, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_top(outer, 24);
+    gtk_widget_set_margin_bottom(outer, 24);
+    gtk_widget_set_margin_start(outer, 24);
+    gtk_widget_set_margin_end(outer, 24);
+
+    GtkWidget *titleLbl = gtk_label_new("Select Bot Seats");
+    gtk_widget_set_name(titleLbl, "screen-title");
+    gtk_box_pack_start(GTK_BOX(outer), titleLbl, FALSE, FALSE, 0);
+
+    // row of 4 bot profile cards
+    GtkWidget *cardRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+    gtk_widget_set_halign(cardRow, GTK_ALIGN_CENTER);
+    gtk_box_pack_start(GTK_BOX(outer), cardRow, FALSE, FALSE, 0);
+
+    for (int b = 0; b < 4; b++) {
+        GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+        gtk_style_context_add_class(gtk_widget_get_style_context(card), "bot-card");
+
+        // header: name + description
+        GtkWidget *nameLbl = gtk_label_new(BOT_DISPLAY[b]);
+        gtk_style_context_add_class(gtk_widget_get_style_context(nameLbl), "bot-card-title");
+        gtk_label_set_justify(GTK_LABEL(nameLbl), GTK_JUSTIFY_CENTER);
+        gtk_box_pack_start(GTK_BOX(card), nameLbl, FALSE, FALSE, 0);
+
+        GtkWidget *descLbl = gtk_label_new(BOT_DESC[b]);
+        gtk_style_context_add_class(gtk_widget_get_style_context(descLbl), "bot-card-desc");
+        gtk_label_set_justify(GTK_LABEL(descLbl), GTK_JUSTIFY_CENTER);
+        gtk_label_set_line_wrap(GTK_LABEL(descLbl), TRUE);
+        gtk_box_pack_start(GTK_BOX(card), descLbl, FALSE, FALSE, 0);
+
+        // body: seat checkboxes for seats 2..(numBots+1)
+        GtkWidget *body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+        gtk_style_context_add_class(gtk_widget_get_style_context(body), "bot-card-body");
+
+        for (int s = 0; s < numBots; s++) {
+            char seatLabel[16];
+            std::snprintf(seatLabel, sizeof(seatLabel), "Seat %d", s + 2);
+            GtkWidget *check = gtk_check_button_new_with_label(seatLabel);
+            ui->seatChecks[b][s] = check;
+            auto *cbdata = new SeatCheckCbData{ui, b, s};
+            g_signal_connect(check, "toggled", G_CALLBACK(onSeatCheckToggled), cbdata);
+            gtk_box_pack_start(GTK_BOX(body), check, FALSE, FALSE, 0);
+        }
+
+        gtk_box_pack_start(GTK_BOX(card), body, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(cardRow), card, FALSE, FALSE, 0);
+    }
+
+    // Start Game button — disabled until all seats assigned
+    ui->startBtn = gtk_button_new_with_label("Start Game");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->startBtn), "mode-btn");
+    gtk_widget_set_sensitive(ui->startBtn, FALSE);
+    g_signal_connect(ui->startBtn, "clicked", G_CALLBACK(onStartGameClicked), ui);
+    gtk_box_pack_start(GTK_BOX(outer), ui->startBtn, FALSE, FALSE, 8);
+
+    gtk_widget_show_all(outer);
+    gtk_stack_add_named(GTK_STACK(gStack), outer, "bot_seats");
+    ui->window = outer;
+    return ui;
 }
 
 ///////////////waiting room screen ////////////////////
