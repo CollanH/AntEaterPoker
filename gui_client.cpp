@@ -886,7 +886,8 @@ GameUI *guiBuildGame(Client *client) {
             GtkWidget *card = makeCard(0,0,true); 
             ui->cardImages[i][j] = card;
             gtk_box_pack_start(GTK_BOX(cardRow), card, FALSE, FALSE, 0); 
-
+            //hide slots 2-6 by default, only SEVENSTUD will show them
+            if(j >=2) gtk_widget_hide(card);
         }
 
         gtk_box_pack_start(GTK_BOX(ui->seatBoxes[i]), cardRow, FALSE, FALSE, 2); 
@@ -972,6 +973,14 @@ GameUI *guiBuildGame(Client *client) {
     gtk_widget_hide(ui->bustedOverlay);
     gtk_widget_hide(ui->lastActionOverlay);
 
+    //rehide extra card slots after show_all reveals them
+    for(int i = 0; i < MAX_PLAYERS; i++){
+        for(int j = 2; j < 7; j++){
+            if(ui->cardImages[i][j])
+                gtk_widget_hide(ui->cardImages[i][j]);
+        }
+    }
+
     gtk_stack_add_named(GTK_STACK(gStack), root, "game");
     ui->window = root;
     gGameUI = ui;
@@ -1052,6 +1061,16 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
 
         bool showFaceUp  = (i == mySeat) || (gs->phase == SHOWDOWN);
         int maxCards = (gs->game_mode == SEVENSTUD) ? 7 : 2;
+        //show/hide extra card slots based on game mode
+        int maxSlots = (gs->game_mode == SEVENSTUD) ? 7 : 2;
+        for(int j = 0; j < 7; j++){
+            if(ui->cardImages[i][j]){
+                if(j < maxSlots)
+                    gtk_widget_show(ui->cardImages[i][j]);
+                else 
+                    gtk_widget_hide(ui->cardImages[i][j]); 
+            }
+        }
         int cardsToShow = (p.hand_size < maxCards) ? p.hand_size : maxCards;
 
         // hide card row entirely when player has no cards (OUT or pre-deal)
@@ -1077,6 +1096,12 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
             ui->cardImages[i][j] = newCard;
             gtk_box_pack_start(GTK_BOX(cardRow), GTK_WIDGET(newCard), gboolean(FALSE), gboolean(FALSE), guint(0));
             gtk_widget_show_all(GTK_WIDGET(newCard));
+        }
+
+        //rehide slots beyond maxSlots after show_all may have revealed them
+        for(int j = maxSlots; j < 7; j++){
+            if(ui->cardImages[i][j])
+                gtk_widget_hide(ui->cardImages[i][j]);
         }
     }
 
