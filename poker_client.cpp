@@ -56,11 +56,21 @@ void PokerClientController::parseGameState(const std::string& msg, GameState& gs
     else if (phase == "RIVER")    gs.phase = RIVER;
     else if (phase == "SHOWDOWN") gs.phase = SHOWDOWN;
 
+     //---------ADDED BY YANI---------------------
+    //this determines how many community cardsto parse based on the phase
+    int communityCount = 0;
+    if(gs.phase == FLOP) communityCount = 3;
+    else if(gs.phase == TURN) communityCount = 4;
+    else if(gs.phase == RIVER) communityCount = 5;
+    else if(gs.phase == SHOWDOWN) communityCount = 5;
+    //Preflop stays at 0, so community remains empty
+
     // community cards
     size_t commPos = json.find("\"community\":[");
     if (commPos != std::string::npos) {
         commPos += 13;
-        for (int i = 0; i < 5; i++) {
+        //removed the 5 so it is the designated communityCount value found above to loop over
+        for (int i = 0; i < communityCount; i++) {
             size_t objStart = json.find('{', commPos);
             size_t objEnd   = json.find('}', objStart);
             if (objStart == std::string::npos || objEnd == std::string::npos) break;
