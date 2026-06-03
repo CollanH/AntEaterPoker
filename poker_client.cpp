@@ -174,6 +174,12 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         gtk_main_quit();
         return;
     }
+    else if (msg == "SHUTDOWN") {
+        printf("[CLIENT] server shut down — exiting\n");
+        cl.stop();
+        gtk_main_quit();
+        return;
+    }
     else if (msg == "END") {
         printf("[CLIENT] game ended by server\n");
         GameUI *ui = guiGetGameUI();
@@ -190,6 +196,14 @@ void PokerClientController::handleServerMessage(const std::string& msg)
             try { pts = std::stoi(rest.substr(colon + 1)); } catch (...) {}
         GameUI *ui = guiGetGameUI();
         if (ui) guiShowWin(ui, name.c_str(), pts);
+    }
+    else if (msg.rfind("GAMEWIN:", 0) == 0) {
+        // GAMEWIN:<name>:<points> — last player standing wins the whole game
+        std::string rest  = msg.substr(8);
+        size_t      colon = rest.find(':');
+        std::string name  = (colon != std::string::npos) ? rest.substr(0, colon) : rest;
+        GameUI *ui = guiGetGameUI();
+        if (ui) guiShowGameWin(ui, name.c_str());
     }
     else if (msg.rfind("WAIT:", 0) == 0) {
         int secs = 0;

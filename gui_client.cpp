@@ -68,6 +68,10 @@ static const char *STYLES =
     ".status-overlay { background-color: #76B900; border-radius: 4px;"
     "  padding: 8px 24px; }"
     ".status-overlay-label { font-size: 18px; font-weight: bold; color: #000000; }"
+    "#busted-overlay { background-color: rgba(20,20,20,0.82); border-radius: 12px;"
+    "  padding: 24px 48px; }"
+    "#busted-title { font-size: 24px; font-weight: bold; color: #FFD700; }"
+    "#busted-sub { font-size: 14px; color: #E0E0E0; }"
 
     "#wait-status { background-color: #76B900; color: #000000;"
     "  font-size: 13px; font-weight: bold; padding: 6px 16px;"
@@ -754,6 +758,20 @@ GameUI *guiBuildGame(Client *client) {
     gtk_box_pack_start(GTK_BOX(ui->winnerOverlay), ui->winnerLabel, FALSE, FALSE, 0); 
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), ui->winnerOverlay); 
 
+    // busted overlay — shown over the table when the local player has 0 points
+    ui->bustedOverlay = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_name(ui->bustedOverlay, "busted-overlay");
+    gtk_widget_set_halign(ui->bustedOverlay, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(ui->bustedOverlay, GTK_ALIGN_CENTER);
+    ui->bustedLabel = gtk_label_new("You're Out of Coins!");
+    gtk_widget_set_name(ui->bustedLabel, "busted-title");
+    GtkWidget *bustedSub = gtk_label_new("Add +500 Points with the button below to re-enter next round.");
+    gtk_widget_set_name(bustedSub, "busted-sub");
+    gtk_box_pack_start(GTK_BOX(ui->bustedOverlay), ui->bustedLabel, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(ui->bustedOverlay), bustedSub, FALSE, FALSE, 0);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), ui->bustedOverlay);
+    gtk_overlay_set_overlay_pass_through(GTK_OVERLAY(overlay), ui->bustedOverlay, FALSE);
+
     ui->lastActionOverlay = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     gtk_style_context_add_class(
         gtk_widget_get_style_context(ui->lastActionOverlay), "status-overlay");
@@ -800,8 +818,9 @@ GameUI *guiBuildGame(Client *client) {
     g_signal_connect(ui->addPointsBtn, "clicked", G_CALLBACK(onAddPointsClicked), ui); 
     gtk_box_pack_end(GTK_BOX(btnBar), ui->addPointsBtn, FALSE, FALSE, 0); 
 
-    gtk_widget_show_all(root); 
-    gtk_widget_hide(ui->winnerOverlay); 
+    gtk_widget_show_all(root);
+    gtk_widget_hide(ui->winnerOverlay);
+    gtk_widget_hide(ui->bustedOverlay);
     gtk_widget_hide(ui->lastActionOverlay);
 
     gtk_stack_add_named(GTK_STACK(gStack), root, "game");
@@ -865,18 +884,37 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
             gtk_style_context_add_class(seatCtx, "folded-seat");
         }
 
+        const bool isSB  = (gs->small_blind_seat == i);
+        const bool isBB  = (gs->big_blind_seat == i);
+        const bool isOut = (p.points == 0);
+
         std::string seatName;
-        if (isCurrentTurn) seatName += "[TURN] ";
-        if (isDealer) seatName += "[DEALER] ";
+        if (isCurrentTurn) seatName += "▶ ";
         seatName += p.name;
-        if (isFolded) seatName += " [FOLDED]";
+        if (isDealer) seatName += " [D]";
+        if (isSB)     seatName += " [SB]";
+        if (isBB)     seatName += " [BB]";
+        if (isFolded && isOut) seatName += " [OUT]";
+        else if (isFolded)     seatName += " [FOLDED]";
         gtk_label_set_text(GTK_LABEL(ui->seatNameLabels[i]), seatName.c_str());
 
-        std::snprintf(buf,sizeof(buf), "%d pts%s", p.points, isDealer ? "  | Dealer" : "");
+        std::snprintf(buf, sizeof(buf), "%d pts", p.points);
         gtk_label_set_text(GTK_LABEL(ui->seatPtsLabels[i]), buf);
 
-        bool showFaceUp = (i == mySeat) || (gs->phase == SHOWDOWN);
-        int cardsToShow = (p.hand_size < 2) ? p.hand_size : 2;
+        bool showFaceUp  = (i == mySeat) || (gs->phase == SHOWDOWN);
+        int  cardsToShow = (p.hand_size < 2) ? p.hand_size : 2;
+
+        // hide card row entirely when player has no cards (OUT or pre-deal)
+        if (ui->cardImages[i][0]) {
+            GtkWidget *cardRow = gtk_widget_get_parent(ui->cardImages[i][0]);
+            if (cardRow) {
+                if (cardsToShow == 0)
+                    gtk_widget_hide(cardRow);
+                else
+                    gtk_widget_show(cardRow);
+            }
+        }
+
         for (int j = 0; j < cardsToShow; ++j) {
             if (!ui->cardImages[i][j]) continue;
             GtkWidget *cardRow = gtk_widget_get_parent(ui->cardImages[i][j]);
@@ -890,8 +928,26 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
         }
     }
 
+    // show busted overlay only when local player is sitting OUT (folded with 0 pts),
+    // not when they are still active in the hand after going all-in
+    if (ui->bustedOverlay) {
+        bool gameInProgress = false;
+        for (int k = 0; k < MAX_PLAYERS; k++) {
+            if (gs->players[k].hand_size > 0) { gameInProgress = true; break; }
+        }
+        bool localBusted = (mySeat >= 0 && mySeat < MAX_PLAYERS &&
+                            gs->players[mySeat].connected &&
+                            gs->players[mySeat].points == 0 &&
+                            gs->players[mySeat].folded != 0 &&
+                            gameInProgress);
+        if (localBusted)
+            gtk_widget_show(ui->bustedOverlay);
+        else
+            gtk_widget_hide(ui->bustedOverlay);
+    }
+
     //community cards
-    int numCommunity = 0; 
+    int numCommunity = 0;
     if(gs->phase == FLOP) numCommunity = 3; 
     else if (gs->phase == TURN) numCommunity = 4; 
     else if(gs->phase == RIVER || gs->phase == SHOWDOWN) numCommunity = 5; 
@@ -928,9 +984,24 @@ void guiEnableButtons(GameUI *ui, int canCheck, int currentBet) {
 
 /////////////////guishow win//////////////
 void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon) {
-    if (!ui) return; 
-    char buf[128]; 
-    std::snprintf(buf, sizeof(buf), "%s wins %d pts!", winnerName, pointsWon);
+    if (!ui) return;
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "%s wins round! (+%d pts)", winnerName, pointsWon);
+    gtk_label_set_text(GTK_LABEL(ui->winnerLabel), buf);
+    if (ui->lastActionSourceID != 0) {
+        g_source_remove(ui->lastActionSourceID);
+        ui->lastActionSourceID = 0;
+    }
+    if (ui->lastActionOverlay)
+        gtk_widget_hide(ui->lastActionOverlay);
+    gtk_widget_show(ui->winnerOverlay);
+    disableActionBtn(ui);
+}
+
+void guiShowGameWin(GameUI *ui, const char *winnerName) {
+    if (!ui) return;
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "%s wins the game!", winnerName);
     gtk_label_set_text(GTK_LABEL(ui->winnerLabel), buf);
     if (ui->lastActionSourceID != 0) {
         g_source_remove(ui->lastActionSourceID);

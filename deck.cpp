@@ -61,7 +61,7 @@ void DeckManager::dealHoleCards(){
             numCards = 4;
             break;
         case SEVENSTUD:
-            numCards = 3;
+            numCards = 7;
             break;
         default:
             numCards = 2;

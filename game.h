@@ -4,7 +4,9 @@
 #include "poker_types.hpp"
 #include "deck.hpp"
 
-// Higher value beats lower
+// Higher value beats lower.
+// Anteater hands slot just above their regular counterparts — they are rarer
+// upgrades, not an unreachable tier that dominates every normal hand.
 typedef enum {
     HIGH_CARD = 0,
     PAIR,
@@ -12,13 +14,13 @@ typedef enum {
     THREE_OF_A_KIND,
     STRAIGHT,
     FLUSH,
+    ANTEATER_FLUSH,          // 5 Anteater-suit cards — beats flush, loses to full house
     FULL_HOUSE,
     FOUR_OF_A_KIND,
     STRAIGHT_FLUSH,
+    ANTEATER_STRAIGHT_FLUSH, // consecutive Anteater suit — beats straight flush, loses to royal
     ROYAL_FLUSH,
-    ANTEATER_FLUSH,          // any 5 Anteater suit cards (ANTEATER_MODE only)
-    ANTEATER_STRAIGHT_FLUSH, // 5 consecutive Anteater suit cards
-    ANTEATER_ROYAL_FLUSH     // A-K-Q-J-10 all Anteater suit
+    ANTEATER_ROYAL_FLUSH     // A-K-Q-J-10 all Anteater — ultimate hand
 } HandRank;
 
 // Compare v[0] first (hand rank), then v[1]-v[5] as tiebreakers in order
@@ -60,9 +62,6 @@ HandScore EvalFive(Card cards[5], GameMode mode);
 
 //finds best 5-card HandScore from n cards (n >= 5) - exposed for unit testing
 HandScore BestHand(Card *cards, int n, GameMode mode);
-
-//deals hole cards to all connected, non-folded players; count depends on gs->game_mode
-void DealCards(GameState *gs);
 
 //compares all non-folded players' hands, awards pot to winner, returns winning seat or -1
 int DetermineWinner(GameState *gs);

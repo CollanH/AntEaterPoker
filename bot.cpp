@@ -16,7 +16,7 @@ void      shuffleCards(Card *deck, int n);
 int       buildRemainingDeck(const GameState *gs, int seat, Card *out);
 HandScore evalWithSim(const Card *hole, int holeSize, const Card *comm, GameMode mode);
 double    monteCarloWinRate(const GameState *gs, int seat, int trials);
-BotAction zottyDecide(void);
+BotAction zottyDecide(int callAmount);
 BotAction anitaDecide(const GameState *gs, int seat, int callAmount);
 BotAction aldrichDecide(const GameState *gs, int seat, int callAmount);
 BotAction antsyDecide(const GameState *gs, int seat);
@@ -362,8 +362,27 @@ double monteCarloWinRate(const GameState *gs, int seat, int trials)
 
 /*------- Bot Personalities -------*/
 
+// returns the raise option closest to target without exceeding playerPoints
+static int potSizedRaise(int target, int playerPoints)
+{
+    int best;
+    int i;
+
+    if (target <= 0)  return RAISE_OPTIONS[0];
+    if (target >= playerPoints) return playerPoints;
+
+    best = RAISE_OPTIONS[0];
+    for (i = 0; i < RAISE_COUNT; i++)
+    {
+        if (RAISE_OPTIONS[i] <= target && RAISE_OPTIONS[i] > best)
+            best = RAISE_OPTIONS[i];
+    }
+    if (best > playerPoints) best = playerPoints;
+    return best;
+}
+
 //Zotty (The Chaos): random action each turn with no hand evaluation
-BotAction zottyDecide(void)
+BotAction zottyDecide(int callAmount)
 {
     BotAction action;
 
@@ -372,10 +391,11 @@ BotAction zottyDecide(void)
     switch (rand() % 3)
     {
         case 0:
-            action.type = BOT_ACTION_FOLD;
+            // never throw away a free check — convert fold to check when no bet pending
+            action.type = (callAmount == 0) ? BOT_ACTION_CHECK : BOT_ACTION_FOLD;
             return action;
         case 1:
-            action.type = BOT_ACTION_CALL;
+            action.type = (callAmount == 0) ? BOT_ACTION_CHECK : BOT_ACTION_CALL;
             return action;
         default:
             action.type   = BOT_ACTION_RAISE;
@@ -409,20 +429,23 @@ BotAction anitaDecide(const GameState *gs, int seat, int callAmount)
     HandRank  rank;
     double    handEquity;
     double    potOdds;
+    int       chips;
 
-    score = evalBotHand(gs, seat);
-    rank  = (HandRank)score.v[0];
+    score  = evalBotHand(gs, seat);
+    rank   = (HandRank)score.v[0];
+    chips  = gs->players[seat].points;
 
     action.amount = 0;
     action.type   = BOT_ACTION_FOLD;
 
-    //always fold high card — not worth any price
+    // high card: fold vs any bet, check for free
     if (rank < PAIR)
     {
+        if (callAmount == 0) action.type = BOT_ACTION_CHECK;
         return action;
     }
 
-    //for pair and above: check if pot odds make the call profitable
+    // for pair and above: check if pot odds make the call profitable
     potOdds = (callAmount > 0 && gs->pot + callAmount > 0)
               ? (double)callAmount / (double)(gs->pot + callAmount)
               : 0.0;
@@ -431,22 +454,40 @@ BotAction anitaDecide(const GameState *gs, int seat, int callAmount)
 
     if (handEquity < potOdds)
     {
-        return action; //not enough equity to justify the price
+        // not enough equity to call — check for free, fold vs bet
+        if (callAmount == 0) action.type = BOT_ACTION_CHECK;
+        return action;
     }
 
     if (rank <= PAIR)
     {
-        action.type = BOT_ACTION_CALL;
+        action.type = (callAmount == 0) ? BOT_ACTION_CHECK : BOT_ACTION_CALL;
+        return action;
+    }
+    if (rank <= TWO_PAIR)
+    {
+        // small bet: ~1/3 pot
+        action.type   = BOT_ACTION_RAISE;
+        action.amount = potSizedRaise(gs->pot / 3, chips);
         return action;
     }
     if (rank <= STRAIGHT)
     {
+        // medium bet: ~1/2 pot
         action.type   = BOT_ACTION_RAISE;
-        action.amount = 25;
+        action.amount = potSizedRaise(gs->pot / 2, chips);
         return action;
     }
+    if (rank <= FOUR_OF_A_KIND)
+    {
+        // strong bet: ~3/4 pot
+        action.type   = BOT_ACTION_RAISE;
+        action.amount = potSizedRaise(gs->pot * 3 / 4, chips);
+        return action;
+    }
+    // straight flush and above: full pot bet
     action.type   = BOT_ACTION_RAISE;
-    action.amount = 50;
+    action.amount = potSizedRaise(gs->pot, chips);
     return action;
 }
 
@@ -457,12 +498,16 @@ BotAction aldrichDecide(const GameState *gs, int seat, int callAmount)
     double    winRate;
     double    potOdds;
     double    threshold;
+    int       chips;
+    int       pot;
 
     winRate = monteCarloWinRate(gs, seat, ALDRICH_TRIALS);
+    chips   = gs->players[seat].points;
+    pot     = gs->pot;
 
     //pot odds: minimum equity needed to break even on the call
-    potOdds = (callAmount > 0 && gs->pot + callAmount > 0)
-              ? (double)callAmount / (double)(gs->pot + callAmount)
+    potOdds = (callAmount > 0 && pot + callAmount > 0)
+              ? (double)callAmount / (double)(pot + callAmount)
               : 0.0;
 
     //Aldrich won't risk calling with below 25% equity regardless of pot odds
@@ -473,6 +518,12 @@ BotAction aldrichDecide(const GameState *gs, int seat, int callAmount)
 
     if (winRate < threshold)
     {
+        if (callAmount == 0)
+        {
+            // always take a free check rather than fold
+            action.type = BOT_ACTION_CHECK;
+            return action;
+        }
         //bluff raise 20% of the time to stay unpredictable
         if (rand() % 5 == 0)
         {
@@ -483,17 +534,26 @@ BotAction aldrichDecide(const GameState *gs, int seat, int callAmount)
     }
     if (winRate < threshold + 0.15)
     {
-        action.type = BOT_ACTION_CALL;
+        action.type = (callAmount == 0) ? BOT_ACTION_CHECK : BOT_ACTION_CALL;
         return action;
     }
-    if (winRate < threshold + 0.30)
+    if (winRate < 0.65)
     {
+        // thin value: ~1/2 pot
         action.type   = BOT_ACTION_RAISE;
-        action.amount = 50;
+        action.amount = potSizedRaise(pot / 2, chips);
         return action;
     }
+    if (winRate < 0.80)
+    {
+        // strong hand: ~3/4 pot
+        action.type   = BOT_ACTION_RAISE;
+        action.amount = potSizedRaise(pot * 3 / 4, chips);
+        return action;
+    }
+    //all-in only at 80%+ equity
     action.type   = BOT_ACTION_RAISE;
-    action.amount = 500;
+    action.amount = chips;
     return action;
 }
 
@@ -519,10 +579,10 @@ BotAction BotDecide(BotProfile profile, const GameState *gs, int seat, int callA
 
     switch (profile)
     {
-        case BOT_ZOTTY:   return zottyDecide();
+        case BOT_ZOTTY:   return zottyDecide(callAmount);
         case BOT_ANITA:   return anitaDecide(gs, seat, callAmount);
         case BOT_ALDRICH: return aldrichDecide(gs, seat, callAmount);
         case BOT_ANTSY:   return antsyDecide(gs, seat);
-        default:          return zottyDecide();
+        default:          return zottyDecide(callAmount);
     }
 }

@@ -11,7 +11,9 @@ static int eff(int rank)
     return rank == 1 ? 14 : rank;
 }
 
-HandScore EvalFive(Card cards[5], GameMode mode)
+// evalFiveRaw: evaluates exactly 5 non-joker cards; called by EvalFive after
+// wildcard substitution. Never receives rank >= 14.
+static HandScore evalFiveRaw(Card cards[5], GameMode mode)
 {
     HandScore score = {};
     Card hand[5];
@@ -27,16 +29,7 @@ HandScore EvalFive(Card cards[5], GameMode mode)
     bool isRoyal;
     std::vector<int> fours, threes, twos, ones;
 
-    // Jokers (rank 14 or 15) treated as Ace of Anteater suit
-    for (i = 0; i < 5; i++)
-    {
-        hand[i] = cards[i];
-        if (hand[i].rank >= 14)
-        {
-            hand[i].rank = 1;
-            hand[i].suit = ANTEATER;
-        }
-    }
+    for (i = 0; i < 5; i++) hand[i] = cards[i];
 
     for (i = 0; i < 5; i++)
     {
@@ -235,6 +228,75 @@ HandScore EvalFive(Card cards[5], GameMode mode)
     return score;
 }
 
+// EvalFive: public entry point — extracts jokers (rank >= 14), then tries every
+// (suit 0-4, rank 1-13) substitution per joker and returns the best score.
+// With 1 joker: 65 evals; with 2 jokers: 4,225 evals — negligible at showdown.
+HandScore EvalFive(Card cards[5], GameMode mode)
+{
+    Card      sub[5];
+    HandScore best;
+    HandScore sc;
+    int       jokerSlot[2];
+    int       jokerCount;
+    int       i;
+    int       s;
+    int       r;
+    int       s2;
+    int       r2;
+    bool      first;
+
+    jokerCount = 0;
+    for (i = 0; i < 5; i++)
+    {
+        sub[i] = cards[i];
+        if (cards[i].rank >= 14)
+            jokerSlot[jokerCount++] = i;
+    }
+
+    if (jokerCount == 0)
+        return evalFiveRaw(sub, mode);
+
+    memset(&best, 0, sizeof(best));
+    first = true;
+
+    if (jokerCount == 1)
+    {
+        for (s = 0; s < 5; s++)
+        {
+            for (r = 1; r <= 13; r++)
+            {
+                sub[jokerSlot[0]].suit = s;
+                sub[jokerSlot[0]].rank = r;
+                sc = evalFiveRaw(sub, mode);
+                if (first || sc > best) { best = sc; first = false; }
+            }
+        }
+    }
+    else
+    {
+        for (s = 0; s < 5; s++)
+        {
+            for (r = 1; r <= 13; r++)
+            {
+                sub[jokerSlot[0]].suit = s;
+                sub[jokerSlot[0]].rank = r;
+                for (s2 = 0; s2 < 5; s2++)
+                {
+                    for (r2 = 1; r2 <= 13; r2++)
+                    {
+                        sub[jokerSlot[1]].suit = s2;
+                        sub[jokerSlot[1]].rank = r2;
+                        sc = evalFiveRaw(sub, mode);
+                        if (first || sc > best) { best = sc; first = false; }
+                    }
+                }
+            }
+        }
+    }
+
+    return best;
+}
+
 HandScore BestHand(Card *cards, int n, GameMode mode)
 {
     HandScore best = {};
@@ -274,36 +336,6 @@ HandScore BestHand(Card *cards, int n, GameMode mode)
     return best;
 }
 
-void DealCards(GameState *gs)
-{
-    int perPlayer;
-    int round;
-    int seat;
-
-    switch (gs->game_mode) {
-        case OMAHA:     perPlayer = 4; break;
-        case SEVENSTUD: perPlayer = 7; break;
-        default:        perPlayer = 2; break; // TEXASHOLDEM, ANTEATER_MODE
-    }
-
-    // deal one card at a time per player so order matches real poker dealing
-    for (round = 0; round < perPlayer; round++)
-    {
-        for (seat = 0; seat < MAX_PLAYERS; seat++)
-        {
-            Player &p = gs->players[seat];
-            if (!p.connected || p.folded)
-            {
-                continue;
-            }
-            if (gs->deck_size == 0)
-            {
-                return;
-            }
-            p.hand[p.hand_size++] = gs->deck[--gs->deck_size];
-        }
-    }
-}
 
 int DetermineWinner(GameState *gs)
 {

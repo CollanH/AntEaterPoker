@@ -1,4 +1,5 @@
 #include "game.h"
+#include "deck.hpp"
 #include <cassert>
 #include <cstring>
 #include <cstdio>
@@ -30,24 +31,8 @@ GameState makeState(int nPlayers, GameMode mode)
     return gs;
 }
 
-void fillStandardDeck(GameState *gs)
-{
-    int idx;
-    int suit;
-    int rank;
 
-    idx = 0;
-    for (suit = SPADES; suit <= DIAMONDS; suit++)
-    {
-        for (rank = 1; rank <= 13; rank++)
-        {
-            gs->deck[idx++] = makeCard(rank, suit);
-        }
-    }
-    gs->deck_size = idx;
-}
-
-// ── eval_five tests ───────────────────────────────────────────────────────────
+// ── EvalFive tests ───────────────────────────────────────────────────────────
 
 void testEvalRoyalFlush()
 {
@@ -59,7 +44,7 @@ void testEvalRoyalFlush()
     hand[2] = makeCard(12, HEARTS);
     hand[3] = makeCard(11, HEARTS);
     hand[4] = makeCard(10, HEARTS);
-    s = eval_five(hand, TEXASHOLDEM);
+    s = EvalFive(hand, TEXASHOLDEM);
     assert(s.v[0] == ROYAL_FLUSH);
     printf("PASS: testEvalRoyalFlush\n");
 }
@@ -71,7 +56,7 @@ void testEvalStraightFlush()
 
     hand[0] = makeCard(9, CLUBS); hand[1] = makeCard(8, CLUBS); hand[2] = makeCard(7, CLUBS);
     hand[3] = makeCard(6, CLUBS); hand[4] = makeCard(5, CLUBS);
-    s = eval_five(hand, TEXASHOLDEM);
+    s = EvalFive(hand, TEXASHOLDEM);
     assert(s.v[0] == STRAIGHT_FLUSH);
     assert(s.v[1] == 9);
     printf("PASS: testEvalStraightFlush\n");
@@ -85,7 +70,7 @@ void testEvalFourOfAKind()
     hand[0] = makeCard(7, SPADES); hand[1] = makeCard(7, CLUBS);
     hand[2] = makeCard(7, HEARTS); hand[3] = makeCard(7, DIAMONDS);
     hand[4] = makeCard(3, SPADES);
-    s = eval_five(hand, TEXASHOLDEM);
+    s = EvalFive(hand, TEXASHOLDEM);
     assert(s.v[0] == FOUR_OF_A_KIND);
     assert(s.v[1] == 7);
     printf("PASS: testEvalFourOfAKind\n");
@@ -98,7 +83,7 @@ void testEvalFullHouse()
 
     hand[0] = makeCard(10, SPADES); hand[1] = makeCard(10, CLUBS); hand[2] = makeCard(10, HEARTS);
     hand[3] = makeCard(5,  SPADES); hand[4] = makeCard(5,  CLUBS);
-    s = eval_five(hand, TEXASHOLDEM);
+    s = EvalFive(hand, TEXASHOLDEM);
     assert(s.v[0] == FULL_HOUSE);
     assert(s.v[1] == 10);
     assert(s.v[2] == 5);
@@ -113,7 +98,7 @@ void testEvalFlush()
     hand[0] = makeCard(2,  DIAMONDS); hand[1] = makeCard(5,  DIAMONDS);
     hand[2] = makeCard(7,  DIAMONDS); hand[3] = makeCard(9,  DIAMONDS);
     hand[4] = makeCard(11, DIAMONDS);
-    s = eval_five(hand, TEXASHOLDEM);
+    s = EvalFive(hand, TEXASHOLDEM);
     assert(s.v[0] == FLUSH);
     printf("PASS: testEvalFlush\n");
 }
@@ -125,7 +110,7 @@ void testEvalStraight()
 
     hand[0] = makeCard(5, SPADES);  hand[1] = makeCard(6, HEARTS); hand[2] = makeCard(7, CLUBS);
     hand[3] = makeCard(8, DIAMONDS); hand[4] = makeCard(9, SPADES);
-    s = eval_five(hand, TEXASHOLDEM);
+    s = EvalFive(hand, TEXASHOLDEM);
     assert(s.v[0] == STRAIGHT);
     assert(s.v[1] == 9);
     printf("PASS: testEvalStraight\n");
@@ -138,7 +123,7 @@ void testEvalLowStraight()
 
     hand[0] = makeCard(1, SPADES); hand[1] = makeCard(2, HEARTS); hand[2] = makeCard(3, CLUBS);
     hand[3] = makeCard(4, DIAMONDS); hand[4] = makeCard(5, SPADES);
-    s = eval_five(hand, TEXASHOLDEM);
+    s = EvalFive(hand, TEXASHOLDEM);
     assert(s.v[0] == STRAIGHT);
     assert(s.v[1] == 5);
     printf("PASS: testEvalLowStraight\n");
@@ -151,7 +136,7 @@ void testEvalThreeOfAKind()
 
     hand[0] = makeCard(8, SPADES); hand[1] = makeCard(8, CLUBS); hand[2] = makeCard(8, HEARTS);
     hand[3] = makeCard(3, SPADES); hand[4] = makeCard(6, DIAMONDS);
-    s = eval_five(hand, TEXASHOLDEM);
+    s = EvalFive(hand, TEXASHOLDEM);
     assert(s.v[0] == THREE_OF_A_KIND);
     assert(s.v[1] == 8);
     printf("PASS: testEvalThreeOfAKind\n");
@@ -165,7 +150,7 @@ void testEvalTwoPair()
     hand[0] = makeCard(9, SPADES);  hand[1] = makeCard(9, CLUBS);
     hand[2] = makeCard(4, HEARTS);  hand[3] = makeCard(4, DIAMONDS);
     hand[4] = makeCard(11, SPADES);
-    s = eval_five(hand, TEXASHOLDEM);
+    s = EvalFive(hand, TEXASHOLDEM);
     assert(s.v[0] == TWO_PAIR);
     assert(s.v[1] == 9);
     assert(s.v[2] == 4);
@@ -180,7 +165,7 @@ void testEvalPair()
     hand[0] = makeCard(6, SPADES); hand[1] = makeCard(6, CLUBS);
     hand[2] = makeCard(2, HEARTS); hand[3] = makeCard(9, DIAMONDS);
     hand[4] = makeCard(11, SPADES);
-    s = eval_five(hand, TEXASHOLDEM);
+    s = EvalFive(hand, TEXASHOLDEM);
     assert(s.v[0] == PAIR);
     assert(s.v[1] == 6);
     printf("PASS: testEvalPair\n");
@@ -193,7 +178,7 @@ void testEvalHighCard()
 
     hand[0] = makeCard(2, SPADES);  hand[1] = makeCard(5, CLUBS);   hand[2] = makeCard(7, HEARTS);
     hand[3] = makeCard(9, DIAMONDS); hand[4] = makeCard(11, SPADES);
-    s = eval_five(hand, TEXASHOLDEM);
+    s = EvalFive(hand, TEXASHOLDEM);
     assert(s.v[0] == HIGH_CARD);
     assert(s.v[1] == 11);
     printf("PASS: testEvalHighCard\n");
@@ -213,8 +198,8 @@ void testEvalAnteaterFlushBeatsFlush()
     regularHand[0] = makeCard(2, HEARTS); regularHand[1] = makeCard(5, HEARTS);
     regularHand[2] = makeCard(7, HEARTS); regularHand[3] = makeCard(9, HEARTS);
     regularHand[4] = makeCard(11, HEARTS);
-    sa = eval_five(anteaterHand, ANTEATER_MODE);
-    sr = eval_five(regularHand,  ANTEATER_MODE);
+    sa = EvalFive(anteaterHand, ANTEATER_MODE);
+    sr = EvalFive(regularHand,  ANTEATER_MODE);
     assert(sa.v[0] == ANTEATER_FLUSH);
     assert(sr.v[0] == FLUSH);
     assert(sa > sr);
@@ -231,7 +216,7 @@ void testEvalAnteaterRoyalFlush()
     hand[2] = makeCard(12, ANTEATER);
     hand[3] = makeCard(11, ANTEATER);
     hand[4] = makeCard(10, ANTEATER);
-    s = eval_five(hand, ANTEATER_MODE);
+    s = EvalFive(hand, ANTEATER_MODE);
     assert(s.v[0] == ANTEATER_ROYAL_FLUSH);
     printf("PASS: testEvalAnteaterRoyalFlush\n");
 }
@@ -254,9 +239,9 @@ void testHandOrdering()
     foak[0] = makeCard(7, SPADES); foak[1] = makeCard(7, CLUBS);  foak[2] = makeCard(7, HEARTS);
     foak[3] = makeCard(7, DIAMONDS); foak[4] = makeCard(3, SPADES);
 
-    srf   = eval_five(rf,   TEXASHOLDEM);
-    ssf   = eval_five(sf,   TEXASHOLDEM);
-    sfoak = eval_five(foak, TEXASHOLDEM);
+    srf   = EvalFive(rf,   TEXASHOLDEM);
+    ssf   = EvalFive(sf,   TEXASHOLDEM);
+    sfoak = EvalFive(foak, TEXASHOLDEM);
     assert(srf  > ssf);
     assert(ssf  > sfoak);
     printf("PASS: testHandOrdering\n");
@@ -276,22 +261,23 @@ void testPairTiebreaker()
     lowPair[0] = makeCard(2, SPADES); lowPair[1] = makeCard(2,  CLUBS);
     lowPair[2] = makeCard(9, HEARTS); lowPair[3] = makeCard(10, DIAMONDS);
     lowPair[4] = makeCard(11, SPADES);
-    sh = eval_five(highPair, TEXASHOLDEM);
-    sl = eval_five(lowPair,  TEXASHOLDEM);
+    sh = EvalFive(highPair, TEXASHOLDEM);
+    sl = EvalFive(lowPair,  TEXASHOLDEM);
     assert(sh > sl);
     printf("PASS: testPairTiebreaker\n");
 }
 
-// ── deal_cards tests ──────────────────────────────────────────────────────────
+// ── DeckManager::dealHoleCards tests ─────────────────────────────────────────
 
 void testDealHoldem()
 {
-    GameState gs;
-    int i;
+    GameState   gs;
+    int         i;
 
     gs = makeState(3, TEXASHOLDEM);
-    fillStandardDeck(&gs);
-    deal_cards(&gs);
+    DeckManager deck(gs);
+    deck.setupDeck(TEXASHOLDEM);
+    deck.dealHoleCards();
     for (i = 0; i < 3; i++)
     {
         assert(gs.players[i].hand_size == 2);
@@ -302,12 +288,13 @@ void testDealHoldem()
 
 void testDealOmaha()
 {
-    GameState gs;
-    int i;
+    GameState   gs;
+    int         i;
 
     gs = makeState(3, OMAHA);
-    fillStandardDeck(&gs);
-    deal_cards(&gs);
+    DeckManager deck(gs);
+    deck.setupDeck(OMAHA);
+    deck.dealHoleCards();
     for (i = 0; i < 3; i++)
     {
         assert(gs.players[i].hand_size == 4);
@@ -318,12 +305,13 @@ void testDealOmaha()
 
 void testDealSevenStud()
 {
-    GameState gs;
-    int i;
+    GameState   gs;
+    int         i;
 
     gs = makeState(2, SEVENSTUD);
-    fillStandardDeck(&gs);
-    deal_cards(&gs);
+    DeckManager deck(gs);
+    deck.setupDeck(SEVENSTUD);
+    deck.dealHoleCards();
     for (i = 0; i < 2; i++)
     {
         assert(gs.players[i].hand_size == 7);
@@ -334,12 +322,13 @@ void testDealSevenStud()
 
 void testDealSkipsFolded()
 {
-    GameState gs;
+    GameState   gs;
 
     gs = makeState(3, TEXASHOLDEM);
-    fillStandardDeck(&gs);
     gs.players[1].folded = 1;
-    deal_cards(&gs);
+    DeckManager deck(gs);
+    deck.setupDeck(TEXASHOLDEM);
+    deck.dealHoleCards();
     assert(gs.players[0].hand_size == 2);
     assert(gs.players[1].hand_size == 0);
     assert(gs.players[2].hand_size == 2);
@@ -348,19 +337,20 @@ void testDealSkipsFolded()
 
 void testDealSkipsDisconnected()
 {
-    GameState gs;
+    GameState   gs;
 
     gs = makeState(3, TEXASHOLDEM);
-    fillStandardDeck(&gs);
     gs.players[0].connected = 0;
-    deal_cards(&gs);
+    DeckManager deck(gs);
+    deck.setupDeck(TEXASHOLDEM);
+    deck.dealHoleCards();
     assert(gs.players[0].hand_size == 0);
     assert(gs.players[1].hand_size == 2);
     assert(gs.players[2].hand_size == 2);
     printf("PASS: testDealSkipsDisconnected\n");
 }
 
-// ── determine_winner tests ────────────────────────────────────────────────────
+// ── DetermineWinner tests ────────────────────────────────────────────────────
 
 void testWinnerHigherPairWins()
 {
@@ -383,7 +373,7 @@ void testWinnerHigherPairWins()
     gs.players[1].hand_size = 2;
 
     gs.pot = 50;
-    winner = determine_winner(&gs);
+    winner = DetermineWinner(&gs);
     assert(winner == 0);
     assert(gs.players[0].points == 150);
     assert(gs.pot == 0);
@@ -416,7 +406,7 @@ void testWinnerFoldedPlayerExcluded()
     gs.players[2].hand_size = 2;
 
     gs.pot = 60;
-    winner = determine_winner(&gs);
+    winner = DetermineWinner(&gs);
     assert(winner != 0);
     printf("PASS: testWinnerFoldedPlayerExcluded\n");
 }
@@ -443,13 +433,13 @@ void testWinnerPotAwarded()
     gs.players[1].points = 100;
 
     gs.pot = 80;
-    determine_winner(&gs);
+    DetermineWinner(&gs);
     assert(gs.pot == 0);
     assert(gs.players[0].points + gs.players[1].points == 280);
     printf("PASS: testWinnerPotAwarded\n");
 }
 
-// ── next_turn tests ───────────────────────────────────────────────────────────
+// ── NextTurn tests ───────────────────────────────────────────────────────────
 
 void testNextTurnBasic()
 {
@@ -457,11 +447,11 @@ void testNextTurnBasic()
 
     gs = makeState(3, TEXASHOLDEM);
     gs.current_seat = 0;
-    next_turn(&gs);
+    NextTurn(&gs);
     assert(gs.current_seat == 1);
-    next_turn(&gs);
+    NextTurn(&gs);
     assert(gs.current_seat == 2);
-    next_turn(&gs);
+    NextTurn(&gs);
     assert(gs.current_seat == 0);
     printf("PASS: testNextTurnBasic\n");
 }
@@ -473,7 +463,7 @@ void testNextTurnSkipsFolded()
     gs = makeState(3, TEXASHOLDEM);
     gs.current_seat = 0;
     gs.players[1].folded = 1;
-    next_turn(&gs);
+    NextTurn(&gs);
     assert(gs.current_seat == 2);
     printf("PASS: testNextTurnSkipsFolded\n");
 }
@@ -485,7 +475,7 @@ void testNextTurnSkipsDisconnected()
     gs = makeState(3, TEXASHOLDEM);
     gs.current_seat = 0;
     gs.players[1].connected = 0;
-    next_turn(&gs);
+    NextTurn(&gs);
     assert(gs.current_seat == 2);
     printf("PASS: testNextTurnSkipsDisconnected\n");
 }
@@ -497,7 +487,7 @@ void testNextTurnWrapsWithGaps()
     gs = makeState(4, TEXASHOLDEM);
     gs.current_seat = 3;
     gs.players[0].folded = 1;
-    next_turn(&gs);
+    NextTurn(&gs);
     assert(gs.current_seat == 1);
     printf("PASS: testNextTurnWrapsWithGaps\n");
 }
@@ -506,7 +496,7 @@ void testNextTurnWrapsWithGaps()
 
 int main()
 {
-    printf("=== eval_five ===\n");
+    printf("=== EvalFive ===\n");
     testEvalRoyalFlush();
     testEvalStraightFlush();
     testEvalFourOfAKind();
@@ -525,19 +515,19 @@ int main()
     testHandOrdering();
     testPairTiebreaker();
 
-    printf("\n=== deal_cards ===\n");
+    printf("\n=== DealCards ===\n");
     testDealHoldem();
     testDealOmaha();
     testDealSevenStud();
     testDealSkipsFolded();
     testDealSkipsDisconnected();
 
-    printf("\n=== determine_winner ===\n");
+    printf("\n=== DetermineWinner ===\n");
     testWinnerHigherPairWins();
     testWinnerFoldedPlayerExcluded();
     testWinnerPotAwarded();
 
-    printf("\n=== next_turn ===\n");
+    printf("\n=== NextTurn ===\n");
     testNextTurnBasic();
     testNextTurnSkipsFolded();
     testNextTurnSkipsDisconnected();

@@ -168,9 +168,10 @@ void testZottyIsRandom()
 
     folds = 0; calls = 0; raises = 0;
 
+    // callAmount=10 so fold/call/raise distribution is active (no free-check conversion)
     for (i = 0; i < 300; i++)
     {
-        a = BotDecide(BOT_ZOTTY, &gs, 0, 0);
+        a = BotDecide(BOT_ZOTTY, &gs, 0, 10);
         if      (a.type == BOT_ACTION_FOLD)  folds++;
         else if (a.type == BOT_ACTION_CALL)  calls++;
         else if (a.type == BOT_ACTION_RAISE) raises++;
@@ -182,6 +183,26 @@ void testZottyIsRandom()
     assert(raises > 60);
     printf("PASS: testZottyIsRandom  folds=%d calls=%d raises=%d / 300\n",
            folds, calls, raises);
+}
+
+void testZottyNeverFoldsFree()
+{
+    GameState   gs;
+    DeckManager deck(gs);
+    BotAction   a;
+    int         i;
+
+    gs = makeTestState(2, TEXASHOLDEM, 100);
+    deck.setupDeck(TEXASHOLDEM);
+    deck.dealHoleCards();
+
+    for (i = 0; i < 100; i++)
+    {
+        a = BotDecide(BOT_ZOTTY, &gs, 0, 0);
+        assert(a.type != BOT_ACTION_FOLD);
+        assert(a.type != BOT_ACTION_CALL);
+    }
+    printf("PASS: testZottyNeverFoldsFree  never folded or called on free check (100 trials)\n");
 }
 
 // ── Antsy: always raises all-in regardless of hand ───────────────────────────
@@ -213,22 +234,28 @@ void testAnitaFoldsHighCard()
 {
     GameState gs;
     BotAction a;
-    int       folds;
     int       i;
 
     gs = makeTestState(2, TEXASHOLDEM, 100);
+    gs.pot = 20;
     setHand(&gs, 0, 2, SPADES, 7, HEARTS); //2-7 offsuit: guaranteed high card preflop
     gs.phase = PREFLOP;
 
-    folds = 0;
+    // vs a bet: always fold high card
+    for (i = 0; i < 20; i++)
+    {
+        a = BotDecide(BOT_ANITA, &gs, 0, 10);
+        assert(a.type == BOT_ACTION_FOLD);
+    }
+    printf("PASS: testAnitaFoldsHighCard  folded 20/20 with 2-7 offsuit vs bet\n");
+
+    // free action: check instead of fold
     for (i = 0; i < 20; i++)
     {
         a = BotDecide(BOT_ANITA, &gs, 0, 0);
-        if (a.type == BOT_ACTION_FOLD) folds++;
+        assert(a.type == BOT_ACTION_CHECK);
     }
-
-    assert(folds == 20);
-    printf("PASS: testAnitaFoldsHighCard  folded 20/20 with 2-7 offsuit\n");
+    printf("PASS: testAnitaChecksHighCardFree  checked 20/20 with 2-7 offsuit on free action\n");
 }
 
 void testAnitaCallsPocketPair()
@@ -238,15 +265,25 @@ void testAnitaCallsPocketPair()
     int       i;
 
     gs = makeTestState(2, TEXASHOLDEM, 100);
+    gs.pot = 20;
     setHand(&gs, 0, 9, SPADES, 9, HEARTS); //pocket nines
     gs.phase = PREFLOP;
 
+    // callAmount=10: Anita should call a reasonable bet with a pair
+    for (i = 0; i < 20; i++)
+    {
+        a = BotDecide(BOT_ANITA, &gs, 0, 10);
+        assert(a.type == BOT_ACTION_CALL);
+    }
+    printf("PASS: testAnitaCallsPocketPair  called 20/20 with pocket 9s vs bet of 10\n");
+
+    // callAmount=0: Anita should check for free rather than fold
     for (i = 0; i < 20; i++)
     {
         a = BotDecide(BOT_ANITA, &gs, 0, 0);
-        assert(a.type == BOT_ACTION_CALL);
+        assert(a.type == BOT_ACTION_CHECK);
     }
-    printf("PASS: testAnitaCallsPocketPair  called 20/20 with pocket 9s\n");
+    printf("PASS: testAnitaChecksPocketPairFree  checked 20/20 with pocket 9s on free action\n");
 }
 
 // ── Aldrich: Monte Carlo decisions reflect real equity ────────────────────────
@@ -285,23 +322,35 @@ void testAldrichWeakHandFolds()
     GameState gs;
     BotAction a;
     int       folds;
+    int       checks;
     int       i;
 
     gs = makeTestState(6, TEXASHOLDEM, 100);
+    gs.pot = 20;
     setHand(&gs, 0, 2, SPADES, 7, HEARTS); //worst starting hand vs 5 opponents
     gs.phase = PREFLOP;
 
+    // vs a bet: should mostly fold (~75%) or bluff-raise (~20% of remainder)
     folds = 0;
     for (i = 0; i < 40; i++)
     {
-        a = BotDecide(BOT_ALDRICH, &gs, 0, 0);
+        a = BotDecide(BOT_ALDRICH, &gs, 0, 10);
         if (a.type == BOT_ACTION_FOLD) folds++;
     }
-
-    //75% fold rate expected with < 0.25 win rate
     assert(folds > 20);
-    printf("PASS: testAldrichWeakHandFolds  folded %d/40 times with 2-7 vs 5 opponents\n",
+    printf("PASS: testAldrichWeakHandFolds  folded %d/40 times with 2-7 vs 5 opponents vs bet\n",
            folds);
+
+    // free action: should check instead of fold
+    checks = 0;
+    for (i = 0; i < 20; i++)
+    {
+        a = BotDecide(BOT_ALDRICH, &gs, 0, 0);
+        if (a.type == BOT_ACTION_CHECK) checks++;
+    }
+    assert(checks > 10);
+    printf("PASS: testAldrichChecksFreeWeak  checked %d/20 times with 2-7 on free action\n",
+           checks);
 }
 
 //royal flush vs 1 opponent: Aldrich must raise 500 every single time
@@ -330,6 +379,83 @@ void testAldrichRoyalFlushRaises()
     printf("PASS: testAldrichRoyalFlushRaises  raised 500 every time with royal flush\n");
 }
 
+// ── zero-coins guard tests ────────────────────────────────────────────────────
+// Replicates the exact guard added in poker_server.cpp pollTick:
+//   if (g_gameState.players[seat].points == 0) atype = "fold";
+//
+// Before the fix, BotDecide ran even with 0 points and the bot would
+// "call" for free (payment capped at 0), stalling the round indefinitely.
+
+// mirrors the server guard: force-fold if broke, otherwise run BotDecide
+static const char *serverBotAction(const GameState *gs, int seat,
+                                   int callAmt, BotProfile profile)
+{
+    if (gs->players[seat].points == 0)
+        return "fold";
+
+    BotAction ba = BotDecide(profile, gs, seat, callAmt);
+    switch (ba.type)
+    {
+        case BOT_ACTION_FOLD:  return "fold";
+        case BOT_ACTION_CHECK: return "check";
+        case BOT_ACTION_CALL:  return "call";
+        case BOT_ACTION_RAISE: return "raise";
+        default:               return "check";
+    }
+}
+
+// 0-point bot is force-folded for all four profiles
+void testZeroCoinsAlwaysFolds()
+{
+    static const struct { BotProfile p; const char *name; } profiles[] = {
+        { BOT_ZOTTY,   "BOT_ZOTTY"   },
+        { BOT_ANITA,   "BOT_ANITA"   },
+        { BOT_ALDRICH, "BOT_ALDRICH" },
+        { BOT_ANTSY,   "BOT_ANTSY"   },
+    };
+
+    GameState gs = makeTestState(2, TEXASHOLDEM, 0);
+    setHand(&gs, 0, 1, HEARTS, 13, HEARTS);
+    setHand(&gs, 1, 2, SPADES,  7, CLUBS);
+
+    for (int i = 0; i < 4; i++)
+    {
+        const char *action = serverBotAction(&gs, 0, 10, profiles[i].p);
+        assert(strcmp(action, "fold") == 0);
+        printf("PASS: testZeroCoinsAlwaysFolds  %s 0 pts + pending bet -> fold\n",
+               profiles[i].name);
+    }
+}
+
+// 0-point bot folds even when call_amt == 0 (no pending bet)
+// before the fix it would check for free, which stalled the round
+void testZeroCoinsFoldsOnFreeCheck()
+{
+    GameState gs = makeTestState(2, TEXASHOLDEM, 0);
+    setHand(&gs, 0, 1, HEARTS, 13, HEARTS);
+
+    const char *action = serverBotAction(&gs, 0, 0, BOT_ZOTTY);
+    assert(strcmp(action, "fold") == 0);
+    printf("PASS: testZeroCoinsFoldsOnFreeCheck  0-pt bot, no pending bet -> fold (not free check)\n");
+}
+
+// bot WITH chips is not force-folded — BotDecide runs normally
+void testNonZeroCoinsRunsBotDecide()
+{
+    GameState gs = makeTestState(2, TEXASHOLDEM, 500);
+    setHand(&gs, 0, 1, HEARTS, 13, HEARTS);
+    gs.phase = RIVER;
+    gs.community[0].rank = 12; gs.community[0].suit = HEARTS;
+    gs.community[1].rank = 11; gs.community[1].suit = HEARTS;
+    gs.community[2].rank = 10; gs.community[2].suit = HEARTS;
+    gs.community[3].rank =  2; gs.community[3].suit = SPADES;
+    gs.community[4].rank =  3; gs.community[4].suit = CLUBS;
+
+    const char *action = serverBotAction(&gs, 0, 0, BOT_ALDRICH);
+    assert(strcmp(action, "raise") == 0);
+    printf("PASS: testNonZeroCoinsRunsBotDecide  Aldrich royal flush 500 pts -> raise (guard did not fire)\n");
+}
+
 // ── main ─────────────────────────────────────────────────────────────────────
 
 int main()
@@ -338,6 +464,7 @@ int main()
 
     printf("=== Zotty ===\n");
     testZottyIsRandom();
+    testZottyNeverFoldsFree();
 
     printf("\n=== Antsy ===\n");
     testAntsyAlwaysRaises();
@@ -350,6 +477,11 @@ int main()
     testAldrichStrongHandRaises();
     testAldrichWeakHandFolds();
     testAldrichRoyalFlushRaises();
+
+    printf("\n=== Zero-coins guard (bot loop regression) ===\n");
+    testZeroCoinsAlwaysFolds();
+    testZeroCoinsFoldsOnFreeCheck();
+    testNonZeroCoinsRunsBotDecide();
 
     printf("\nAll bot tests passed.\n");
     return 0;

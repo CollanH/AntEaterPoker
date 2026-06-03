@@ -55,8 +55,9 @@ static const char *modeToString(GameMode m) {
     }
 }
 
-extern void server_start_game();
-extern void server_end_game();
+extern void ServerStartGame();
+extern void ServerEndGame();
+extern void ServerShutdown();
 
 // callback for start game button click
 static void onStartClicked(GtkWidget *widget, gpointer data) {
@@ -64,7 +65,7 @@ static void onStartClicked(GtkWidget *widget, gpointer data) {
     gtk_label_set_text(GTK_LABEL(ui->statusLabel), "status: dealing cards...");
     gtk_widget_set_sensitive(ui->startBtn, FALSE);
     gtk_widget_set_sensitive(ui->endBtn, TRUE);
-    server_start_game();
+    ServerStartGame();
 }
 
 // callback for end game button click
@@ -73,12 +74,12 @@ static void onEndGameClicked(GtkWidget *widget, gpointer data) {
     gtk_label_set_text(GTK_LABEL(ui->statusLabel), "status: game ended.");
     gtk_widget_set_sensitive(ui->startBtn, TRUE);
     gtk_widget_set_sensitive(ui->endBtn, FALSE);
-    server_end_game();
+    ServerEndGame();
 }
 
-// callback for shutdown button click
+// callback for shutdown button click — notifies all clients before quitting
 static void onShutdownClicked(GtkWidget *widget, gpointer data) {
-    gtk_main_quit();
+    ServerShutdown();
 }
 
 // callback for kick button click
@@ -222,8 +223,29 @@ void guiServerUpdate(ServerUI *ui, const GameState *gs) {
         const Player *p = &gs->players[i];
 
         if (p->connected) {
-            // showing player name
-            gtk_label_set_text(GTK_LABEL(ui->seatLabels[i]), p->name);
+            // showing player name with blind/dealer role badge
+            bool gameInProgress = false;
+            for (int s = 0; s < MAX_PLAYERS; s++) {
+                if (gs->players[s].hand_size > 0) { gameInProgress = true; break; }
+            }
+            char nameWithRole[80];
+            if (p->points == 0 && p->folded && gameInProgress) {
+                snprintf(nameWithRole, sizeof(nameWithRole), "%s  [OUT]", p->name);
+            } else if (gameInProgress) {
+                if      (i == gs->dealer_seat && i == gs->small_blind_seat)
+                    snprintf(nameWithRole, sizeof(nameWithRole), "%s  [D/SB]", p->name);
+                else if (i == gs->dealer_seat)
+                    snprintf(nameWithRole, sizeof(nameWithRole), "%s  [D]", p->name);
+                else if (i == gs->small_blind_seat)
+                    snprintf(nameWithRole, sizeof(nameWithRole), "%s  [SB]", p->name);
+                else if (i == gs->big_blind_seat)
+                    snprintf(nameWithRole, sizeof(nameWithRole), "%s  [BB]", p->name);
+                else
+                    snprintf(nameWithRole, sizeof(nameWithRole), "%s", p->name);
+            } else {
+                snprintf(nameWithRole, sizeof(nameWithRole), "%s", p->name);
+            }
+            gtk_label_set_text(GTK_LABEL(ui->seatLabels[i]), nameWithRole);
 
             // updating seat color based on folded status
             GtkStyleContext *ctx = gtk_widget_get_style_context(ui->seatLabels[i]);

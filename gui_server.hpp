@@ -31,4 +31,7 @@ void guiServerKick(ServerUI *ui, int seat);
 // declared in poker_server.cpp — closes the socket and removes the player
 extern void ServerKickPlayer(int seat);
 
+// declared in poker_server.cpp — broadcasts SHUTDOWN to all clients then quits GTK
+extern void ServerShutdown();
+
 #endif // GUI_SERVER_HPP

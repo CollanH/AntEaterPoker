@@ -61,9 +61,11 @@ struct GameUI{
     GtkWidget *raiseBtn = nullptr; 
     GtkWidget *raiseAmountCombo = nullptr; 
     GtkWidget *addPointsBtn = nullptr; 
-    GtkWidget *winnerOverlay = nullptr; 
-    GtkWidget *winnerLabel = nullptr; 
-    GtkWidget *seatBoxes[MAX_PLAYERS] = {}; 
+    GtkWidget *winnerOverlay = nullptr;
+    GtkWidget *winnerLabel = nullptr;
+    GtkWidget *bustedOverlay = nullptr;
+    GtkWidget *bustedLabel = nullptr;
+    GtkWidget *seatBoxes[MAX_PLAYERS] = {};
     GtkWidget *seatNameLabels[MAX_PLAYERS] = {}; 
     GtkWidget *seatPtsLabels[MAX_PLAYERS] = {}; 
     GtkWidget *cardImages[MAX_PLAYERS][7] = {}; 
@@ -81,7 +83,8 @@ void guiClientInit(int argc, char **argv, Client *client,
                    GSourceFunc tickFunc, gpointer tickData);
 void guiRenderGame(GameUI *ui, const GameState *gs, int mySeat); 
 void guiEnableButtons(GameUI *ui, int canCheck, int currentBet); 
-void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon); 
+void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon);
+void guiShowGameWin(GameUI *ui, const char *winnerName);
 void guiShowError(LoginUI *ui, const char *message); 
 void guiModeSelect(GameModeUI *ui); 
 void guiGameType (SetupUI *ui); 
