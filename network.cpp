@@ -118,6 +118,17 @@ std::string phase_to_string(const Phase phase) {
     }
 }
 
+//---ADDED BY YANI-------
+std::string game_mode_to_string(const GameMode mode){
+    switch (mode){
+        case TEXASHOLDEM: return "TEXASHOLDEM";
+        case ANTEATER_MODE: return "ANTEATER_MODE";
+        case OMAHA: return "OMAHA";
+        case SEVENSTUD: return "SEVENSTUD";
+        default: return "UNKNOWN";
+    }
+}
+
 // Safely reads fixed-size C strings from poker_types.hpp without requiring
 // the buffer to be explicitly null-terminated.
 size_t bounded_strlen(const char* value, const size_t max_len) {
@@ -593,6 +604,7 @@ std::string Server::serialize_game_state() const {
     json << "{";
     json << "\"pot\":" << game_state_.pot << ",";
     json << "\"phase\":\"" << phase_to_string(game_state_.phase) << "\",";
+    json << "\"gameMode\":\"" << game_mode_to_string(game_state_.game_mode) << "\",";
     json << "\"numPlayers\":" << game_state_.num_players << ",";
     json << "\"currentSeat\":" << game_state_.current_seat << ",";
     json << "\"dealerSeat\":" << game_state_.dealer_seat << ",";
