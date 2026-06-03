@@ -67,7 +67,7 @@ HandScore evalBotHand(const GameState *gs, int seat)
     switch (gs->game_mode)
     {
         case SEVENSTUD:
-            return best_hand((Card *)p->hand, p->hand_size, gs->game_mode);
+            return BestHand((Card *)p->hand, p->hand_size, gs->game_mode);
 
         case OMAHA:
             //not enough cards yet for the mandatory 2 hole + 3 community rule
@@ -104,7 +104,7 @@ HandScore evalBotHand(const GameState *gs, int seat)
                                 five[2] = gs->community[c1];
                                 five[3] = gs->community[c2];
                                 five[4] = gs->community[c3];
-                                s = eval_five(five, gs->game_mode);
+                                s = EvalFive(five, gs->game_mode);
                                 if (first || s > best)
                                 {
                                     best  = s;
@@ -151,7 +151,7 @@ HandScore evalBotHand(const GameState *gs, int seat)
         return hsPre;
     }
 
-    return best_hand(pool, poolSize, gs->game_mode);
+    return BestHand(pool, poolSize, gs->game_mode);
 }
 
 /*------- Monte Carlo Engine (used by Aldrich) -------*/
@@ -243,7 +243,7 @@ HandScore evalWithSim(const Card *hole, int holeSize, const Card *comm, GameMode
 
     if (mode == SEVENSTUD)
     {
-        return best_hand((Card *)hole, holeSize, mode);
+        return BestHand((Card *)hole, holeSize, mode);
     }
 
     if (mode == OMAHA)
@@ -260,7 +260,7 @@ HandScore evalWithSim(const Card *hole, int holeSize, const Card *comm, GameMode
                         {
                             five[0] = hole[h1]; five[1] = hole[h2];
                             five[2] = comm[c1]; five[3] = comm[c2]; five[4] = comm[c3];
-                            s = eval_five(five, mode);
+                            s = EvalFive(five, mode);
                             if (first || s > best)
                             {
                                 best  = s;
@@ -277,7 +277,7 @@ HandScore evalWithSim(const Card *hole, int holeSize, const Card *comm, GameMode
     //Texas Hold'em / Anteater: best 5 from hole cards + full 5-card simulated board
     for (i = 0; i < holeSize; i++) pool[poolSize++] = hole[i];
     for (i = 0; i < 5;        i++) pool[poolSize++] = comm[i];
-    return best_hand(pool, poolSize, mode);
+    return BestHand(pool, poolSize, mode);
 }
 
 //runs ALDRICH_TRIALS simulations, returns fraction of trials where bot beats all active opponents

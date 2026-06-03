@@ -29,6 +29,6 @@ void guiServerUpdate(ServerUI *ui, const GameState *gs);
 void guiServerKick(ServerUI *ui, int seat);
 
 // declared in poker_server.cpp — closes the socket and removes the player
-extern void server_kick_player(int seat);
+extern void ServerKickPlayer(int seat);
 
 #endif // GUI_SERVER_HPP

@@ -281,7 +281,7 @@ void guiServerKick(ServerUI *ui, int seat) {
     if (seat < 0 || seat >= MAX_PLAYERS) return;
 
     // close the socket and remove them from game state
-    server_kick_player(seat);
+    ServerKickPlayer(seat);
 
     // clearing seat visually
     gtk_label_set_text(GTK_LABEL(ui->seatLabels[seat]), "— kicked —");

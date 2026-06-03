@@ -87,6 +87,8 @@ void guiModeSelect(GameModeUI *ui);
 void guiGameType (SetupUI *ui); 
 void guiWaitRoom(WaitingRoomUI *ui);
 void guiUpdateWaitRoom(const GameState *gs);
+void guiUpdateWaitTimer(int secs);
+void guiCancelWaitTimer();
 void guiStartTimer(GameUI *ui, int seconds); 
 void guiSwitchTo(const char *page);
 void guiSetLastAction(GameUI *ui, const char *message);

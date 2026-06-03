@@ -25,6 +25,8 @@ static bool g_acted[MAX_PLAYERS];            // has player acted this betting ro
 static int  g_bot_delay            = 0;      // poll ticks before next bot action (~100ms each)
 static int  g_newround_delay       = 0;      // ticks after showdown before next round auto-starts
 static const int kTurnTimeLimitSeconds = 20;
+static int  g_pvp_wait_secs        = 0;      // server-side PvP waiting room countdown (seconds)
+static int  g_pvp_wait_ticks       = 0;      // 100ms ticks within current second (10 per second)
 
 /* -------- Forward Declarations -------- */
 static void serverNotifyTurn(void);
@@ -372,7 +374,7 @@ static void serverNextPhase(void)
         int               f;
 
         pot_before    = g_gs.pot;
-        winner        = determine_winner(&g_gs);
+        winner        = DetermineWinner(&g_gs);
         g_game_active = false;
 
         fprintf(stderr, "[SHOWDOWN] winner: seat %d  pot was %d\n", winner, pot_before);
@@ -547,6 +549,8 @@ void server_end_game(void)
     g_current_bet    = 0;
     g_newround_delay = 0;
     g_bot_delay      = 0;
+    g_pvp_wait_secs  = 0;
+    g_pvp_wait_ticks = 0;
 
     // notify all clients the game is over
     fds = server.client_fds();
@@ -581,7 +585,7 @@ void server_end_game(void)
 
 /* -------- Kick Player -------- */
 
-void server_kick_player(int seat)
+void ServerKickPlayer(int seat)
 {
     int fd;
     int s;
@@ -731,7 +735,9 @@ void server_start_game(void)
     g_acted[sb] = true;
     g_acted[bb] = true;
 
-    g_game_active = true;
+    g_game_active    = true;
+    g_pvp_wait_secs  = 0;
+    g_pvp_wait_ticks = 0;
     serverStartTurnTimer();
 
     server.update_game_state(g_gs);
@@ -779,6 +785,47 @@ static gboolean poll_tick(gpointer data)
         g_newround_delay--;
         if (g_newround_delay == 0)
             server_new_round();
+    }
+
+    // server-side PvP waiting room countdown — one shared clock for all clients
+    if (!g_game_active && g_pvp_wait_secs > 0)
+    {
+        if (--g_pvp_wait_ticks <= 0)
+        {
+            g_pvp_wait_ticks = 10;
+            g_pvp_wait_secs--;
+            // broadcast current seconds to all clients so they display the same clock
+            char wbuf[32];
+            snprintf(wbuf, sizeof(wbuf), "WAIT:%d", g_pvp_wait_secs);
+            std::vector<int> wfds = server.client_fds();
+            for (int wf = 0; wf < (int)wfds.size(); wf++)
+                server.send_line_to(wfds[wf], wbuf);
+            if (g_pvp_wait_secs == 0)
+            {
+                // timer expired — fill bots if needed then start
+                if (g_gs.num_players < 2)
+                {
+                    int wadd = 0;
+                    for (int ws = 0; ws < MAX_PLAYERS && wadd < 3; ws++)
+                    {
+                        if (!g_gs.players[ws].connected)
+                        {
+                            g_is_bot[ws]               = true;
+                            g_bot_profile[ws]          = BOT_ALDRICH;
+                            g_gs.players[ws].connected = 1;
+                            g_gs.players[ws].seat      = ws;
+                            g_gs.players[ws].points    = 500;
+                            snprintf(g_gs.players[ws].name,
+                                     sizeof(g_gs.players[ws].name),
+                                     "Bot %d", ws + 1);
+                            g_gs.num_players++;
+                            wadd++;
+                        }
+                    }
+                }
+                server_start_game();
+            }
+        }
     }
 
     if (serverEnforceTurnTimeout())
@@ -903,40 +950,17 @@ static gboolean poll_tick(gpointer data)
             {
                 if (g_game_active)
                     continue;
-                // client entered PvP waiting room — rebroadcast so it can show seat names
+                // start the server-side shared countdown on first client entering wait room
+                if (g_pvp_wait_secs == 0)
+                {
+                    g_pvp_wait_secs  = 60;
+                    g_pvp_wait_ticks = 10;
+                }
                 changed = true;
             }
             else if (payload == "pvp_start")
             {
-                if (g_game_active)
-                    continue;
-                // waiting room timer expired — only start once, ignore duplicate fires
-                if (!g_game_active)
-                {
-                    // fill empty seats with bots only if fewer than 2 humans joined
-                    if (g_gs.num_players < 2)
-                    {
-                        added = 0;
-                        for (s = 0; s < MAX_PLAYERS && added < 3; s++)
-                        {
-                            if (!g_gs.players[s].connected)
-                            {
-                                g_is_bot[s]               = true;
-                                g_bot_profile[s]          = BOT_ANITA;
-                                g_gs.players[s].connected = 1;
-                                g_gs.players[s].seat      = s;
-                                g_gs.players[s].points    = 500;
-                                snprintf(g_gs.players[s].name,
-                                         sizeof(g_gs.players[s].name),
-                                         "Bot %d", s + 1);
-                                g_gs.num_players++;
-                                added++;
-                            }
-                        }
-                    }
-                    server_start_game();
-                    changed = false;
-                }
+                // client-side timer fallback — ignore, server timer controls the start
             }
             else if (payload.rfind("pvai:", 0) == 0)
             {

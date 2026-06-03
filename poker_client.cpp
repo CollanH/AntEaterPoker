@@ -191,14 +191,21 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         GameUI *ui = guiGetGameUI();
         if (ui) guiShowWin(ui, name.c_str(), pts);
     }
+    else if (msg.rfind("WAIT:", 0) == 0) {
+        int secs = 0;
+        try { secs = std::stoi(msg.substr(5)); } catch (...) {}
+        guiUpdateWaitTimer(secs);
+        return;
+    }
     else if (msg == "GO") {
+        guiCancelWaitTimer();
         GameUI *ui = guiGetGameUI();
         if (!ui) ui = guiBuildGame(&cl);
         if (ui) {
             gtk_widget_hide(ui->winnerOverlay);
             guiSetLastAction(ui, "");
             guiStartTimer(ui, 0);
-            guiEnableButtons(ui, 0, 0);  // disable all action buttons until TURN arrives
+            guiEnableButtons(ui, 0, 0);
         }
         guiSwitchTo("game");
     }

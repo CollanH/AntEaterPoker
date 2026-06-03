@@ -56,18 +56,18 @@ typedef struct HandScore {
 } HandScore;
 
 //evaluates exactly 5 cards - exposed for unit testing
-HandScore eval_five(Card cards[5], GameMode mode);
+HandScore EvalFive(Card cards[5], GameMode mode);
 
 //finds best 5-card HandScore from n cards (n >= 5) - exposed for unit testing
-HandScore best_hand(Card *cards, int n, GameMode mode);
+HandScore BestHand(Card *cards, int n, GameMode mode);
 
 //deals hole cards to all connected, non-folded players; count depends on gs->game_mode
-void deal_cards(GameState *gs);
+void DealCards(GameState *gs);
 
 //compares all non-folded players' hands, awards pot to winner, returns winning seat or -1
-int determine_winner(GameState *gs);
+int DetermineWinner(GameState *gs);
 
 //advances gs->current_seat to next connected, non-folded player and resets gs->turn_start_time
-void next_turn(GameState *gs);
+void NextTurn(GameState *gs);
 
 #endif // GAME_H

@@ -468,27 +468,6 @@ void guiGameType(SetupUI */*ui*/){
 }
 
 ///////////////waiting room screen ////////////////////
-static gboolean onWait(gpointer data) {
-    auto *ui = static_cast<WaitingRoomUI *>(data); 
-    ui -> secondsRemaining--; 
-
-    char buf[8]; 
-    std::snprintf(buf, sizeof(buf), "%d:%02d", ui -> secondsRemaining / 60, ui->secondsRemaining % 60); gtk_label_set_text(GTK_LABEL(ui->timerLabel), buf); 
-
-    if (ui->secondsRemaining <= 0) {
-        ui->timersourceID = 0;
-
-        // tell server to fill remaining seats with bots and start
-        if (clientIsConnected(gClient))
-            gClient->send_line("EVENT pvp_start");
-
-        if(!gGameUI) gGameUI = guiBuildGame(gClient);
-        switchTo("game");
-        return G_SOURCE_REMOVE;
-    }
-
-    return G_SOURCE_CONTINUE; 
-}
 
 WaitingRoomUI *guiBuildWaitRoom() {
     auto *ui = new WaitingRoomUI{}; 
@@ -536,8 +515,21 @@ WaitingRoomUI *guiBuildWaitRoom() {
 
 void guiWaitRoom(WaitingRoomUI *ui) {
     switchTo("wait-room");
-    if(ui->timersourceID == 0)
-        ui->timersourceID = g_timeout_add(1000, onWait, ui);
+    // timer is server-controlled via WAIT: messages — no local countdown
+}
+
+void guiUpdateWaitTimer(int secs) {
+    if (!gWaitUI) return;
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%d:%02d", secs / 60, secs % 60);
+    gtk_label_set_text(GTK_LABEL(gWaitUI->timerLabel), buf);
+}
+
+void guiCancelWaitTimer() {
+    if (gWaitUI && gWaitUI->timersourceID != 0) {
+        g_source_remove(gWaitUI->timersourceID);
+        gWaitUI->timersourceID = 0;
+    }
 }
 
 // updates waiting room seat labels when a STATE arrives mid-wait
