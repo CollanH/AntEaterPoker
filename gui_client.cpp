@@ -881,7 +881,7 @@ GameUI *guiBuildGame(Client *client) {
         gtk_box_pack_start(GTK_BOX(ui->seatBoxes[i]), ui->seatNameLabels[i], FALSE, FALSE, 0); 
 
         GtkWidget *cardRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2); 
-        for(int j = 0; j <2; ++j) {
+        for(int j = 0; j < 7; ++j) {
             GtkWidget *card = makeCard(0,0,true); 
             ui->cardImages[i][j] = card;
             gtk_box_pack_start(GTK_BOX(cardRow), card, FALSE, FALSE, 0); 
@@ -1050,7 +1050,8 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
         gtk_label_set_text(GTK_LABEL(ui->seatPtsLabels[i]), buf);
 
         bool showFaceUp  = (i == mySeat) || (gs->phase == SHOWDOWN);
-        int  cardsToShow = (p.hand_size < 2) ? p.hand_size : 2;
+        int maxCards = (gs->game_mode == SEVENSTUD) ? 7 : 2;
+        int cardsToShow = (p.hand_size < maxCards) ? p.hand_size : maxCards;
 
         // hide card row entirely when player has no cards (OUT or pre-deal)
         if (ui->cardImages[i][0]) {
