@@ -200,7 +200,7 @@ static std::string cardImagePath(int rank, int suit) {
 }
 
 //gtk widget
-static GtkWidget *makeCard(int rank, int suit, bool faceDown) {
+static GtkWidget *makeCard(int rank, int suit, bool faceDown, bool small = false) {
     GtkWidget *frame = gtk_frame_new(nullptr); 
     // use smaller size when small=true for SEVENSTUD
     gtk_widget_set_size_request(frame, small ? 40 : 72, small ? 56 : 100);
