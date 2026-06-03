@@ -56,8 +56,16 @@ void PokerClientController::parseGameState(const std::string& msg, GameState& gs
     else if (phase == "RIVER")    gs.phase = RIVER;
     else if (phase == "SHOWDOWN") gs.phase = SHOWDOWN;
 
+    //---------ADDED BY YANI-----------------------
+    //reads game mode after parsing phase bc w/o it, gs->game_mode is always 0
+    std::string gameMode = readStr("gameMode");
+    if(gameMode == "TEXASHOLDEM") gs.game_mode = TEXASHOLDEM;
+    else if(gameMode == "ANTEATER_MODE") gs.game_mode = ANTEATER_MODE;
+    else if(gameMode == "OMAHA") gs.game_mode = OMAHA;
+    else if(gameMode == "SEVENSTUD") gs.game_mode = SEVENSTUD;
+
      //---------ADDED BY YANI---------------------
-    //this determines how many community cardsto parse based on the phase
+    //this determines how many community cards to parse based on the phase
     int communityCount = 0;
     if(gs.phase == FLOP) communityCount = 3;
     else if(gs.phase == TURN) communityCount = 4;

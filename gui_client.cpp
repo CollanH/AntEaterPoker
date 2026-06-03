@@ -1096,9 +1096,14 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
 
     //community cards
     int numCommunity = 0;
-    if(gs->phase == FLOP) numCommunity = 3; 
-    else if (gs->phase == TURN) numCommunity = 4; 
-    else if(gs->phase == RIVER || gs->phase == SHOWDOWN) numCommunity = 5; 
+    //----ADDED BY YANI----------
+    //SevenStud has no community cards
+   if(gs->game_mode != SEVENSTUD){
+    if(gs->phase == FLOP)    numCommunity = 3;
+    else if(gs->phase == TURN)  numCommunity = 4;
+    else if(gs->phase == RIVER || 
+            gs->phase == SHOWDOWN) numCommunity = 5;
+}
 
     GList *children = gtk_container_get_children(GTK_CONTAINER(ui->communityBox)); 
     GList *iter = children; 
