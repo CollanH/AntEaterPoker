@@ -1243,7 +1243,7 @@ static gboolean pollTick(gpointer data)
             actionSummary = serverApplyAction(seat, atype.c_str(), amount);
             if (!actionSummary.empty())
                 serverBroadcastLastAction(actionSummary.c_str());
-            g_botDelay = 8; // ~800ms between bot actions
+            g_botDelay = 12; // ~1.2s between bot actions
             serverAdvanceTurn();
             changed = false;
         }
