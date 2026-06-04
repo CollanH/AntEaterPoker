@@ -3,6 +3,9 @@
 #include <cstring>
 #include <string>
 #include <sstream>
+#include <unistd.h>
+
+static std::string g_assetRoot;
 
 //listing colors, buttons etc
 static const char *STYLES = 
@@ -223,7 +226,7 @@ static std::string cardImagePath(int rank, int suit) {
     static const char *suffixes[] = { "Spade",   "Club",   "Heart",   "Diamond",   "A"        };
     const char *folder = (suit >= 0 && suit <= 4) ? folders[suit]  : "Spades";
     const char *suffix = (suit >= 0 && suit <= 4) ? suffixes[suit] : "Spade";
-    return std::string("pokerCards/") + folder + "/" + rankToName(rank) + suffix + ".png";
+    return g_assetRoot + "pokerCards/" + folder + "/" + rankToName(rank) + suffix + ".png";
 }
 
 //gtk widget
@@ -1351,7 +1354,11 @@ void guiStartTimer(GameUI *ui, int seconds) {
 
 void guiClientInit(int argc, char **argv, Client *client,
                    GSourceFunc tickFunc, gpointer tickData) {
-    gClient = client; 
+    char cwdBuf[4096];
+    if (g_assetRoot.empty() && getcwd(cwdBuf, sizeof(cwdBuf)))
+        g_assetRoot = std::string(cwdBuf) + "/";
+
+    gClient = client;
     gtk_init(&argc, &argv); 
     loadStyles(); 
 
