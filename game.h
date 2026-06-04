@@ -67,6 +67,9 @@ HandScore BestHand(Card *cards, int n, GameMode mode);
 //compares all non-folded players' hands, awards pot to winner, returns winning seat or -1
 int DetermineWinner(GameState *gs);
 
+//returns a human-readable string for a HandRank value
+const char* HandRankName(HandRank rank);
+
 //advances gs->current_seat to next connected, non-folded player and resets gs->turn_start_time
 void NextTurn(GameState *gs);
 
