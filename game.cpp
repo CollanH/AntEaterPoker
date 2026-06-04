@@ -439,6 +439,28 @@ int DetermineWinner(GameState *gs)
     return winner;
 }
 
+const char* HandRankName(HandRank rank)
+{
+    switch (rank)
+    {
+        case HIGH_CARD:              return "High Card";
+        case PAIR:                   return "Pair";
+        case TWO_PAIR:               return "Two Pair";
+        case THREE_OF_A_KIND:        return "Three of a Kind";
+        case STRAIGHT:               return "Straight";
+        case FLUSH:                  return "Flush";
+        case ANTEATER_FLUSH:         return "Anteater Flush";
+        case FULL_HOUSE:             return "Full House";
+        case FOUR_OF_A_KIND:         return "Four of a Kind";
+        case STRAIGHT_FLUSH:         return "Straight Flush";
+        case ANTEATER_STRAIGHT_FLUSH:return "Anteater Straight Flush";
+        case ROYAL_FLUSH:            return "Royal Flush";
+        case ANTEATER_ROYAL_FLUSH:   return "Anteater Royal Flush";
+        case HAND_67:                return "67 Hand";
+        default:                     return "Unknown";
+    }
+}
+
 void NextTurn(GameState *gs)
 {
     int seat;

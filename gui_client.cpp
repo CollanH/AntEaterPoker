@@ -510,6 +510,10 @@ SetupUI *guiBuildSetup(GameMode mode) {
     gtk_widget_show_all(outer);
     gtk_widget_hide(ui->botCountBox);
 
+    // destroy any pre-existing "setup" page so the mode selection is always fresh
+    GtkWidget *oldSetup = gtk_stack_get_child_by_name(GTK_STACK(gStack), "setup");
+    if (oldSetup) gtk_widget_destroy(oldSetup);
+
     gtk_stack_add_named(GTK_STACK(gStack), outer, "setup");
     ui->window = outer;
     return ui;
@@ -1242,10 +1246,13 @@ void guiEnableButtons(GameUI *ui, int canCheck, int currentBet) {
 }
 
 /////////////////guishow win//////////////
-void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon) {
+void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon, const char *handName) {
     if (!ui) return;
-    char buf[128];
-    std::snprintf(buf, sizeof(buf), "%s wins round! (+%d pts)", winnerName, pointsWon);
+    char buf[192];
+    if (handName && handName[0])
+        std::snprintf(buf, sizeof(buf), "%s wins! (+%d pts)\n%s", winnerName, pointsWon, handName);
+    else
+        std::snprintf(buf, sizeof(buf), "%s wins round! (+%d pts)", winnerName, pointsWon);
     gtk_label_set_text(GTK_LABEL(ui->winnerLabel), buf);
     if (ui->lastActionSourceID != 0) {
         g_source_remove(ui->lastActionSourceID);

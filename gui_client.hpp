@@ -92,7 +92,7 @@ void guiClientInit(int argc, char **argv, Client *client,
                    GSourceFunc tickFunc, gpointer tickData);
 void guiRenderGame(GameUI *ui, const GameState *gs, int mySeat); 
 void guiEnableButtons(GameUI *ui, int canCheck, int currentBet); 
-void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon);
+void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon, const char *handName = "");
 void guiShowGameWin(GameUI *ui, const char *winnerName);
 void guiShowError(LoginUI *ui, const char *message); 
 void guiModeSelect(GameModeUI *ui); 

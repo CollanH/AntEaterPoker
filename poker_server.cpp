@@ -466,12 +466,33 @@ static void serverNextPhase(void)
 
         fprintf(stderr, "[SHOWDOWN] winner: seat %d  pot was %d\n", winner, pot_before);
 
+        // determine winning hand name to include in WIN message
+        const char *winHandName = "Unknown";
+        if (winner >= 0)
+        {
+            Player &wp = g_gameState.players[winner];
+            HandScore winScore = {};
+            if (g_gameState.game_mode == SEVENSTUD)
+            {
+                winScore = BestHand(wp.hand, wp.hand_size, g_gameState.game_mode);
+            }
+            else
+            {
+                Card pool[7];
+                int  pSz = 0;
+                for (int i = 0; i < wp.hand_size; i++)  pool[pSz++] = wp.hand[i];
+                for (int i = 0; i < 5; i++)              pool[pSz++] = g_gameState.community[i];
+                winScore = BestHand(pool, pSz, g_gameState.game_mode);
+            }
+            winHandName = HandRankName((HandRank)winScore.v[0]);
+        }
+
         server.update_game_state(g_gameState);
         server.broadcast_game_state();
 
-        // tell every client who won
-        snprintf(win_msg, sizeof(win_msg), "WIN:%s:%d",
-                 g_gameState.players[winner].name, pot_before);
+        // tell every client who won (WIN:<name>:<points>:<handname>)
+        snprintf(win_msg, sizeof(win_msg), "WIN:%s:%d:%s",
+                 g_gameState.players[winner].name, pot_before, winHandName);
         fds = server.client_fds();
         for (f = 0; f < (int)fds.size(); f++)
             server.send_line_to(fds[f], win_msg);

@@ -205,15 +205,20 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         guiSwitchTo("mode_select");
     }
     else if (msg.rfind("WIN:", 0) == 0) {
-        // WIN:<name>:<points>
-        std::string rest  = msg.substr(4);
-        size_t      colon = rest.find(':');
-        std::string name  = (colon != std::string::npos) ? rest.substr(0, colon) : rest;
-        int         pts   = 0;
-        if (colon != std::string::npos)
-            try { pts = std::stoi(rest.substr(colon + 1)); } catch (...) {}
+        // WIN:<name>:<points>:<handname>
+        std::string rest   = msg.substr(4);
+        size_t      c1     = rest.find(':');
+        std::string name   = (c1 != std::string::npos) ? rest.substr(0, c1) : rest;
+        int         pts    = 0;
+        std::string hand;
+        if (c1 != std::string::npos) {
+            std::string after = rest.substr(c1 + 1);
+            size_t c2 = after.find(':');
+            try { pts = std::stoi(after.substr(0, c2)); } catch (...) {}
+            if (c2 != std::string::npos) hand = after.substr(c2 + 1);
+        }
         GameUI *ui = guiGetGameUI();
-        if (ui) guiShowWin(ui, name.c_str(), pts);
+        if (ui) guiShowWin(ui, name.c_str(), pts, hand.c_str());
     }
     else if (msg.rfind("GAMEWIN:", 0) == 0) {
         // GAMEWIN:<name>:<points> — last player standing wins the whole game
