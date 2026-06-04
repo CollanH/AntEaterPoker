@@ -4,8 +4,9 @@
 #include <ctime>
 
 //valid raise amounts matching the GUI raise buttons per the user manual
-#define RAISE_COUNT    6
-#define ALDRICH_TRIALS 500
+#define RAISE_COUNT      6
+#define ALDRICH_TRIALS   500
+#define ANITA_MAX_RAISE  100
 
 static const int RAISE_OPTIONS[RAISE_COUNT] = {5, 10, 25, 50, 100, 500};
 
@@ -28,130 +29,127 @@ int communityCount(const GameState *gs)
 {
     switch (gs->phase)
     {
-        case FLOP:     return 3;
-        case TURN:     return 4;
-        case RIVER:    return 5;
-        case SHOWDOWN: return 5;
-        default:       return 0;
+        case FLOP:     
+            return 3;
+        case TURN:     
+            return 4;
+        case RIVER:    
+            return 5;
+        case SHOWDOWN: 
+            return 5;
+        default:       
+            return 0;
     }
 }
 
-//evaluates the bot's best available hand - mirrors determine_winner hand eval logic
+//evaluates the best hand a bot can currently make — mirrors DetermineWinner logic for mid-game decisions
 HandScore evalBotHand(const GameState *gs, int seat)
 {
-    const Player *p;
-    int           numComm;
-    Card          pool[12];
-    int           poolSize;
+    const Player *player;
+    HandScore     bestScore;
+    HandScore     preflopScore;
+    HandScore     currentScore;
+    Card          cardPool[12];
+    Card          fiveCard[5];
+    int           numCommunity;
+    int           cardPoolSize;
+    int           holeRank0;
+    int           holeRank1;
+    int           holeIdx1;
+    int           holeIdx2;
+    int           commIdx1;
+    int           commIdx2;
+    int           commIdx3;
     int           i;
-    int           h1;
-    int           h2;
-    int           c1;
-    int           c2;
-    int           c3;
-    Card          five[5];
-    HandScore     best;
-    HandScore     hsPre;
-    HandScore     s;
-    bool          first;
-    int           r0;
-    int           r1;
+    bool          foundFirst;
 
-    p        = &gs->players[seat];
-    numComm  = communityCount(gs);
-    poolSize = 0;
-    first    = true;
-    memset(&best,  0, sizeof(best));
-    memset(&hsPre, 0, sizeof(hsPre));
+    player       = &gs->players[seat];
+    numCommunity = communityCount(gs);
+    cardPoolSize = 0;
+    foundFirst   = false;
+    memset(&bestScore,    0, sizeof(bestScore));
+    memset(&preflopScore, 0, sizeof(preflopScore));
 
     switch (gs->game_mode)
     {
         case SEVENSTUD:
-            return BestHand((Card *)p->hand, p->hand_size, gs->game_mode);
+            return BestHand((Card *)player->hand, player->hand_size, gs->game_mode);
 
         case OMAHA:
-            //not enough cards yet for the mandatory 2 hole + 3 community rule
-            if (numComm < 3 || p->hand_size < 2)
+            // Omaha requires exactly 2 hole + 3 community — can't evaluate until flop is out
+            if (numCommunity < 3 || player->hand_size < 2)
             {
-                r0 = (p->hand[0].rank == 1) ? 14 : p->hand[0].rank;
-                r1 = (p->hand[1].rank == 1) ? 14 : p->hand[1].rank;
-                if (r0 == r1)
+                holeRank0 = (player->hand[0].rank == 1) ? 14 : player->hand[0].rank;
+                holeRank1 = (player->hand[1].rank == 1) ? 14 : player->hand[1].rank;
+                if (holeRank0 == holeRank1)
                 {
-                    hsPre.v[0] = PAIR;
-                    hsPre.v[1] = r0;
-                    return hsPre;
+                    preflopScore.v[0] = PAIR;
+                    preflopScore.v[1] = holeRank0;
+                    return preflopScore;
                 }
-                hsPre.v[0] = HIGH_CARD;
-                hsPre.v[1] = r0;
-                if (r1 > hsPre.v[1])
-                {
-                    hsPre.v[1] = r1;
-                }
-                return hsPre;
+                preflopScore.v[0] = HIGH_CARD;
+                preflopScore.v[1] = (holeRank1 > holeRank0) ? holeRank1 : holeRank0;
+                return preflopScore;
             }
-            for (h1 = 0; h1 < p->hand_size - 1; h1++)
+            for (holeIdx1 = 0; holeIdx1 < player->hand_size - 1; holeIdx1++)
             {
-                for (h2 = h1 + 1; h2 < p->hand_size; h2++)
+                for (holeIdx2 = holeIdx1 + 1; holeIdx2 < player->hand_size; holeIdx2++)
                 {
-                    for (c1 = 0; c1 < numComm - 2; c1++)
+                    for (commIdx1 = 0; commIdx1 < numCommunity - 2; commIdx1++)
                     {
-                        for (c2 = c1 + 1; c2 < numComm - 1; c2++)
+                        for (commIdx2 = commIdx1 + 1; commIdx2 < numCommunity - 1; commIdx2++)
                         {
-                            for (c3 = c2 + 1; c3 < numComm; c3++)
+                            for (commIdx3 = commIdx2 + 1; commIdx3 < numCommunity; commIdx3++)
                             {
-                                five[0] = p->hand[h1];
-                                five[1] = p->hand[h2];
-                                five[2] = gs->community[c1];
-                                five[3] = gs->community[c2];
-                                five[4] = gs->community[c3];
-                                s = EvalFive(five, gs->game_mode);
-                                if (first || s > best)
+                                fiveCard[0] = player->hand[holeIdx1];
+                                fiveCard[1] = player->hand[holeIdx2];
+                                fiveCard[2] = gs->community[commIdx1];
+                                fiveCard[3] = gs->community[commIdx2];
+                                fiveCard[4] = gs->community[commIdx3];
+                                currentScore = EvalFive(fiveCard, gs->game_mode);
+                                if (!foundFirst || currentScore > bestScore)
                                 {
-                                    best  = s;
-                                    first = false;
+                                    bestScore  = currentScore;
+                                    foundFirst = true;
                                 }
                             }
                         }
                     }
                 }
             }
-            return best;
+            return bestScore;
 
         default:
             break;
     }
 
-    //Texas Hold'em / Anteater Mode: best 5 from hole cards + community cards
-    for (i = 0; i < p->hand_size; i++)
+    // Texas Hold'em / Anteater: pool all visible cards then find best 5
+    for (i = 0; i < player->hand_size; i++)
     {
-        pool[poolSize++] = p->hand[i];
+        cardPool[cardPoolSize++] = player->hand[i];
     }
-    for (i = 0; i < numComm; i++)
+    for (i = 0; i < numCommunity; i++)
     {
-        pool[poolSize++] = gs->community[i];
-    }
-
-    //preflop: not enough cards for best_hand yet, do simple pocket pair check
-    if (poolSize < 5)
-    {
-        r0 = (p->hand[0].rank == 1) ? 14 : p->hand[0].rank;
-        r1 = (p->hand[1].rank == 1) ? 14 : p->hand[1].rank;
-        if (r0 == r1)
-        {
-            hsPre.v[0] = PAIR;
-            hsPre.v[1] = r0;
-            return hsPre;
-        }
-        hsPre.v[0] = HIGH_CARD;
-        hsPre.v[1] = r0;
-        if (r1 > hsPre.v[1])
-        {
-            hsPre.v[1] = r1;
-        }
-        return hsPre;
+        cardPool[cardPoolSize++] = gs->community[i];
     }
 
-    return BestHand(pool, poolSize, gs->game_mode);
+    // preflop only has 2 cards — not enough for BestHand, so check for pocket pair only
+    if (cardPoolSize < 5)
+    {
+        holeRank0 = (player->hand[0].rank == 1) ? 14 : player->hand[0].rank;
+        holeRank1 = (player->hand[1].rank == 1) ? 14 : player->hand[1].rank;
+        if (holeRank0 == holeRank1)
+        {
+            preflopScore.v[0] = PAIR;
+            preflopScore.v[1] = holeRank0;
+            return preflopScore;
+        }
+        preflopScore.v[0] = HIGH_CARD;
+        preflopScore.v[1] = (holeRank1 > holeRank0) ? holeRank1 : holeRank0;
+        return preflopScore;
+    }
+
+    return BestHand(cardPool, cardPoolSize, gs->game_mode);
 }
 
 /*------- Monte Carlo Engine (used by Aldrich) -------*/
@@ -368,16 +366,14 @@ static int potSizedRaise(int target, int playerPoints)
     int best;
     int i;
 
-    if (target <= 0)  return RAISE_OPTIONS[0];
-    if (target >= playerPoints) return playerPoints;
+    if (target <= 0) return RAISE_OPTIONS[0];
 
     best = RAISE_OPTIONS[0];
     for (i = 0; i < RAISE_COUNT; i++)
     {
-        if (RAISE_OPTIONS[i] <= target && RAISE_OPTIONS[i] > best)
+        if (RAISE_OPTIONS[i] <= target && RAISE_OPTIONS[i] <= playerPoints && RAISE_OPTIONS[i] > best)
             best = RAISE_OPTIONS[i];
     }
-    if (best > playerPoints) best = playerPoints;
     return best;
 }
 
@@ -446,6 +442,13 @@ BotAction anitaDecide(const GameState *gs, int seat, int callAmount)
         return action;
     }
 
+    // big bet (all-in or above her raise cap): only stay in with a straight flush or better
+    if (callAmount > ANITA_MAX_RAISE && rank < STRAIGHT_FLUSH)
+    {
+        if (callAmount == 0) action.type = BOT_ACTION_CHECK;
+        return action;
+    }
+
     // for pair and above: check if pot odds make the call profitable
     potOdds = (callAmount > 0 && gs->pot + callAmount > 0)
               ? (double)callAmount / (double)(gs->pot + callAmount)
@@ -467,28 +470,29 @@ BotAction anitaDecide(const GameState *gs, int seat, int callAmount)
     }
     if (rank <= TWO_PAIR)
     {
-        // small bet: ~1/3 pot
         action.type   = BOT_ACTION_RAISE;
         action.amount = potSizedRaise(gs->pot / 3, chips);
+        if (action.amount > ANITA_MAX_RAISE) action.amount = ANITA_MAX_RAISE;
         return action;
     }
     if (rank <= STRAIGHT)
     {
-        // medium bet: ~1/2 pot
         action.type   = BOT_ACTION_RAISE;
         action.amount = potSizedRaise(gs->pot / 2, chips);
+        if (action.amount > ANITA_MAX_RAISE) action.amount = ANITA_MAX_RAISE;
         return action;
     }
     if (rank <= FOUR_OF_A_KIND)
     {
-        // strong bet: ~3/4 pot
         action.type   = BOT_ACTION_RAISE;
         action.amount = potSizedRaise(gs->pot * 3 / 4, chips);
+        if (action.amount > ANITA_MAX_RAISE) action.amount = ANITA_MAX_RAISE;
         return action;
     }
-    // straight flush and above: full pot bet
+    // straight flush and above: bet up to her cap, call any bet including all-in
     action.type   = BOT_ACTION_RAISE;
     action.amount = potSizedRaise(gs->pot, chips);
+    if (action.amount > ANITA_MAX_RAISE) action.amount = ANITA_MAX_RAISE;
     return action;
 }
 
@@ -498,7 +502,9 @@ BotAction aldrichDecide(const GameState *gs, int seat, int callAmount)
     BotAction action;
     double    winRate;
     double    potOdds;
+    double    minThreshold;
     double    threshold;
+    int       streetCap;
     int       chips;
     int       pot;
 
@@ -506,13 +512,32 @@ BotAction aldrichDecide(const GameState *gs, int seat, int callAmount)
     chips   = gs->players[seat].points;
     pot     = gs->pot;
 
-    //pot odds: minimum equity needed to break even on the call
-    potOdds = (callAmount > 0 && pot + callAmount > 0)
-              ? (double)callAmount / (double)(pot + callAmount)
-              : 0.0;
+    // tighten equity floor and cap raises on early streets — Monte Carlo is
+    // less accurate preflop/flop when few board cards are known
+    switch (gs->phase)
+    {
+        case PREFLOP:
+            minThreshold = 0.40;
+            streetCap    = 25;
+            break;
+        case FLOP:
+            minThreshold = 0.35;
+            streetCap    = 50;
+            break;
+        case TURN:
+            minThreshold = 0.30;
+            streetCap    = 100;
+            break;
+        default:
+            minThreshold = 0.25;
+            streetCap    = 0;   // 0 = uncapped on river/showdown
+            break;
+    }
 
-    //Aldrich won't risk calling with below 25% equity regardless of pot odds
-    threshold = (potOdds > 0.25) ? potOdds : 0.25;
+    potOdds   = (callAmount > 0 && pot + callAmount > 0)
+                ? (double)callAmount / (double)(pot + callAmount)
+                : 0.0;
+    threshold = (potOdds > minThreshold) ? potOdds : minThreshold;
 
     action.amount = 0;
     action.type   = BOT_ACTION_FOLD;
@@ -521,15 +546,15 @@ BotAction aldrichDecide(const GameState *gs, int seat, int callAmount)
     {
         if (callAmount == 0)
         {
-            // always take a free check rather than fold
             action.type = BOT_ACTION_CHECK;
             return action;
         }
-        //bluff raise 20% of the time to stay unpredictable
-        if (rand() % 5 == 0)
+        // bluff only on the river, only into small bets — a river bluff is believable,
+        // a preflop bluff-raise just burns chips
+        if (gs->phase == RIVER && callAmount <= 50 && rand() % 5 == 0)
         {
             action.type   = BOT_ACTION_RAISE;
-            action.amount = RAISE_OPTIONS[rand() % RAISE_COUNT];
+            action.amount = 50;
         }
         return action;
     }
@@ -540,21 +565,22 @@ BotAction aldrichDecide(const GameState *gs, int seat, int callAmount)
     }
     if (winRate < 0.65)
     {
-        // thin value: ~1/2 pot
         action.type   = BOT_ACTION_RAISE;
         action.amount = potSizedRaise(pot / 2, chips);
+        if (streetCap > 0 && action.amount > streetCap) action.amount = streetCap;
         return action;
     }
     if (winRate < 0.80)
     {
-        // strong hand: ~3/4 pot
         action.type   = BOT_ACTION_RAISE;
         action.amount = potSizedRaise(pot * 3 / 4, chips);
+        if (streetCap > 0 && action.amount > streetCap) action.amount = streetCap;
         return action;
     }
-    //all-in only at 80%+ equity
+    // monster hand — pot-sized raise; only go all-in when short-stacked
     action.type   = BOT_ACTION_RAISE;
-    action.amount = chips;
+    action.amount = (chips <= callAmount * 2) ? chips : potSizedRaise(pot, chips);
+    if (streetCap > 0 && action.amount > streetCap) action.amount = streetCap;
     return action;
 }
 
