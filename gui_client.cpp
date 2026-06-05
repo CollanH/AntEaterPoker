@@ -1267,6 +1267,38 @@ void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon, const char *h
     disableActionBtn(ui);
 }
 
+void guiShowSplitWin(GameUI *ui, const char **names, int count, int share, const char *handName)
+{
+    if (!ui) return;
+    char buf[256];
+    char nameList[192];
+    int  pos;
+    int  i;
+
+    pos = 0;
+    for (i = 0; i < count && pos < (int)sizeof(nameList) - 2; i++)
+    {
+        if (i > 0) pos += snprintf(nameList + pos, sizeof(nameList) - pos, " & ");
+        pos += snprintf(nameList + pos, sizeof(nameList) - pos, "%s", names[i]);
+    }
+
+    if (handName && handName[0])
+        snprintf(buf, sizeof(buf), "Split Pot!\n%s\n+%d pts each\n%s", nameList, share, handName);
+    else
+        snprintf(buf, sizeof(buf), "Split Pot!\n%s\n+%d pts each", nameList, share);
+
+    gtk_label_set_text(GTK_LABEL(ui->winnerLabel), buf);
+    if (ui->lastActionSourceID != 0)
+    {
+        g_source_remove(ui->lastActionSourceID);
+        ui->lastActionSourceID = 0;
+    }
+    if (ui->lastActionOverlay)
+        gtk_widget_hide(ui->lastActionOverlay);
+    gtk_widget_show(ui->winnerOverlay);
+    disableActionBtn(ui);
+}
+
 void guiShowGameWin(GameUI *ui, const char *winnerName) {
     if (!ui) return;
     char buf[128];

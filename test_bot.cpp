@@ -165,6 +165,7 @@ void testZottyIsRandom()
     gs = makeTestState(2, TEXASHOLDEM, 100);
     deck.setupDeck(TEXASHOLDEM);
     deck.dealHoleCards();
+    gs.phase = RIVER; // fold-protection guard is disabled at RIVER
 
     folds = 0; calls = 0; raises = 0;
 
@@ -238,10 +239,16 @@ void testAnitaFoldsHighCard()
 
     gs = makeTestState(2, TEXASHOLDEM, 100);
     gs.pot = 20;
-    setHand(&gs, 0, 2, SPADES, 7, HEARTS); //2-7 offsuit: guaranteed high card preflop
-    gs.phase = PREFLOP;
+    setHand(&gs, 0, 2, SPADES, 7, HEARTS); //2-7 offsuit: guaranteed high card
+    // community: 3♣ 8♦ 10♠ K♥ Q♦ — no pair/straight/flush help for 2-7
+    gs.community[0].rank = 3;  gs.community[0].suit = CLUBS;
+    gs.community[1].rank = 8;  gs.community[1].suit = DIAMONDS;
+    gs.community[2].rank = 10; gs.community[2].suit = SPADES;
+    gs.community[3].rank = 13; gs.community[3].suit = HEARTS;
+    gs.community[4].rank = 12; gs.community[4].suit = DIAMONDS;
+    gs.phase = RIVER; // fold-protection guard only bypasses folds before RIVER
 
-    // vs a bet: always fold high card
+    // vs a bet: always fold high card at river
     for (i = 0; i < 20; i++)
     {
         a = BotDecide(BOT_ANITA, &gs, 0, 10);
@@ -288,35 +295,33 @@ void testAnitaCallsPocketPair()
 
 // ── Aldrich: Monte Carlo decisions reflect real equity ────────────────────────
 
-//AA heads-up preflop ~85% equity -> should raise 500 nearly every time
+//AA heads-up preflop ~85% equity -> should raise consistently (street cap = 25 preflop)
 void testAldrichStrongHandRaises()
 {
     GameState gs;
     BotAction a;
-    int       raises500;
+    int       raises;
     int       i;
 
     gs = makeTestState(2, TEXASHOLDEM, 500);
     setHand(&gs, 0, 1, SPADES, 1, HEARTS); //pocket Aces
     gs.phase = PREFLOP;
 
-    raises500 = 0;
+    raises = 0;
     for (i = 0; i < 30; i++)
     {
         a = BotDecide(BOT_ALDRICH, &gs, 0, 0);
-        if (a.type == BOT_ACTION_RAISE && a.amount == 500)
-        {
-            raises500++;
-        }
+        if (a.type == BOT_ACTION_RAISE)
+            raises++;
     }
 
-    //with ~85% win rate, winRate >= 0.70 threshold should trigger almost every time
-    assert(raises500 > 20);
-    printf("PASS: testAldrichStrongHandRaises  raised 500 %d/30 times with AA heads-up\n",
-           raises500);
+    // PREFLOP street cap = 25, so raises are capped — just verify consistent aggression
+    assert(raises > 20);
+    printf("PASS: testAldrichStrongHandRaises  raised %d/30 times with AA heads-up (preflop cap=25)\n",
+           raises);
 }
 
-//2-7 vs 5 opponents preflop ~10-12% equity -> should mostly fold (75%) or bluff (25%)
+//2-7 vs 5 opponents at river ~10% equity -> should mostly fold, occasionally bluff
 void testAldrichWeakHandFolds()
 {
     GameState gs;
@@ -327,10 +332,16 @@ void testAldrichWeakHandFolds()
 
     gs = makeTestState(6, TEXASHOLDEM, 100);
     gs.pot = 20;
-    setHand(&gs, 0, 2, SPADES, 7, HEARTS); //worst starting hand vs 5 opponents
-    gs.phase = PREFLOP;
+    setHand(&gs, 0, 2, SPADES, 7, HEARTS); //worst hand vs 5 opponents
+    // community: 3♣ 8♦ 10♠ K♥ Q♦ — no help for 2-7 offsuit
+    gs.community[0].rank = 3;  gs.community[0].suit = CLUBS;
+    gs.community[1].rank = 8;  gs.community[1].suit = DIAMONDS;
+    gs.community[2].rank = 10; gs.community[2].suit = SPADES;
+    gs.community[3].rank = 13; gs.community[3].suit = HEARTS;
+    gs.community[4].rank = 12; gs.community[4].suit = DIAMONDS;
+    gs.phase = RIVER; // fold-protection disabled at RIVER
 
-    // vs a bet: should mostly fold (~75%) or bluff-raise (~20% of remainder)
+    // vs a bet: should mostly fold (~80%) or bluff-raise (20% chance at river)
     folds = 0;
     for (i = 0; i < 40; i++)
     {
@@ -338,7 +349,7 @@ void testAldrichWeakHandFolds()
         if (a.type == BOT_ACTION_FOLD) folds++;
     }
     assert(folds > 20);
-    printf("PASS: testAldrichWeakHandFolds  folded %d/40 times with 2-7 vs 5 opponents vs bet\n",
+    printf("PASS: testAldrichWeakHandFolds  folded %d/40 times with 2-7 vs 5 opponents at river\n",
            folds);
 
     // free action: should check instead of fold
@@ -362,6 +373,7 @@ void testAldrichRoyalFlushRaises()
 
     gs = makeTestState(2, TEXASHOLDEM, 500);
     gs.phase = RIVER;
+    gs.pot   = 500; // pot must be >= 500 so potSizedRaise(500, 500) returns 500
 
     //give bot a royal flush in hearts on the board
     setHand(&gs, 0, 1, HEARTS, 13, HEARTS); //A, K of hearts as hole cards

@@ -64,8 +64,9 @@ HandScore EvalFive(Card cards[5], GameMode mode);
 //finds best 5-card HandScore from n cards (n >= 5) - exposed for unit testing
 HandScore BestHand(Card *cards, int n, GameMode mode);
 
-//compares all non-folded players' hands, awards pot to winner, returns winning seat or -1
-int DetermineWinner(GameState *gs);
+//compares all non-folded players' hands, splits pot among tied winners, returns seat of first
+//winner or -1 if none. winners[] is filled with winning seat indices; winnerCount receives total.
+int DetermineWinner(GameState *gs, int winners[MAX_PLAYERS], int *winnerCount);
 
 //returns a human-readable string for a HandRank value
 const char* HandRankName(HandRank rank);
