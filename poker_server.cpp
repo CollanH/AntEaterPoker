@@ -21,6 +21,7 @@ static int        g_seatFd[MAX_PLAYERS];   // seat → client fd for real player
 /* -------- Game Loop State -------- */
 static bool g_gameActive          = false;
 static int  g_currentBet          = 0;      // chips needed to call
+static int  g_lastRaise           = 0;      // size of the last raise increment — minimum re-raise
 static int  g_playerBets[MAX_PLAYERS];      // chips each player put in this round
 static bool g_acted[MAX_PLAYERS];            // has player acted this betting round?
 static int  g_botDelay            = 0;      // poll ticks before next bot action (~100ms each)
@@ -351,10 +352,18 @@ static std::string serverApplyAction(int seat, const char *atype, int amount)
         }
         else
         {
+            // enforce minimum re-raise: must be at least as large as the last raise
+            if (g_lastRaise > 0 && raise_amt < g_lastRaise)
+                raise_amt = g_lastRaise;
+            // re-cap after adjustment in case it now exceeds remaining chips
+            if (raise_amt > g_gameState.players[seat].points)
+                raise_amt = g_gameState.players[seat].points;
+
             g_gameState.players[seat].points -= raise_amt;
             g_playerBets[seat]               += raise_amt;
             g_gameState.pot                  += raise_amt;
             g_currentBet                      = g_playerBets[seat];
+            g_lastRaise                       = raise_amt;
 
             // everyone else must act again
             for (i = 0; i < MAX_PLAYERS; i++)
@@ -379,11 +388,10 @@ static std::string serverApplyAction(int seat, const char *atype, int amount)
 // resets bets, advances phase, deals community cards, triggers showdown if needed
 static void serverNextPhase(void)
 {
-    int winner;
-
     memset(g_playerBets, 0, sizeof(g_playerBets));
     memset(g_acted,       0, sizeof(g_acted));
     g_currentBet = 0;
+    g_lastRaise  = 0;
 
     if (serverActiveCount() <= 1)
     {
@@ -458,20 +466,29 @@ static void serverNextPhase(void)
         int               pot_before;
         std::vector<int>  fds;
         char              win_msg[128];
+        int               winners[MAX_PLAYERS];
+        int               winnerCount;
+        int               w;
         int               f;
 
-        pot_before    = g_gameState.pot;
-        winner        = DetermineWinner(&g_gameState);
+        pot_before   = g_gameState.pot;
+        DetermineWinner(&g_gameState, winners, &winnerCount);
         g_gameActive = false;
 
-        fprintf(stderr, "[SHOWDOWN] winner: seat %d  pot was %d\n", winner, pot_before);
+        fprintf(stderr, "[SHOWDOWN] winners: %d  pot was %d\n", winnerCount, pot_before);
 
-        // determine winning hand name to include in WIN message
-        const char *winHandName = "Unknown";
-        if (winner >= 0)
+        server.update_game_state(g_gameState);
+        server.broadcast_game_state();
+
+        fds = server.client_fds();
+
+        // compute hand name from first winner
         {
-            Player &wp = g_gameState.players[winner];
-            HandScore winScore = {};
+            Player    &wp       = g_gameState.players[winners[0]];
+            HandScore  winScore = {};
+            const char *handName;
+            int        share;
+
             if (g_gameState.game_mode == SEVENSTUD)
             {
                 winScore = BestHand(wp.hand, wp.hand_size, g_gameState.game_mode);
@@ -480,22 +497,33 @@ static void serverNextPhase(void)
             {
                 Card pool[7];
                 int  pSz = 0;
-                for (int i = 0; i < wp.hand_size; i++)  pool[pSz++] = wp.hand[i];
-                for (int i = 0; i < 5; i++)              pool[pSz++] = g_gameState.community[i];
+                for (int i = 0; i < wp.hand_size; i++) pool[pSz++] = wp.hand[i];
+                for (int i = 0; i < 5; i++)            pool[pSz++] = g_gameState.community[i];
                 winScore = BestHand(pool, pSz, g_gameState.game_mode);
             }
-            winHandName = HandRankName((HandRank)winScore.v[0]);
+            handName = HandRankName((HandRank)winScore.v[0]);
+            share    = pot_before / winnerCount;
+
+            if (winnerCount == 1)
+            {
+                // single winner — standard WIN message
+                snprintf(win_msg, sizeof(win_msg), "WIN:%s:%d:%s",
+                         wp.name, pot_before, handName);
+                for (f = 0; f < (int)fds.size(); f++)
+                    server.send_line_to(fds[f], win_msg);
+            }
+            else
+            {
+                // split pot — SPLIT:<share>:<handname>:<name1>:<name2>:...
+                char split_msg[256];
+                int  pos = snprintf(split_msg, sizeof(split_msg), "SPLIT:%d:%s", share, handName);
+                for (w = 0; w < winnerCount && pos < (int)sizeof(split_msg) - 1; w++)
+                    pos += snprintf(split_msg + pos, sizeof(split_msg) - pos,
+                                   ":%s", g_gameState.players[winners[w]].name);
+                for (f = 0; f < (int)fds.size(); f++)
+                    server.send_line_to(fds[f], split_msg);
+            }
         }
-
-        server.update_game_state(g_gameState);
-        server.broadcast_game_state();
-
-        // tell every client who won (WIN:<name>:<points>:<handname>)
-        snprintf(win_msg, sizeof(win_msg), "WIN:%s:%d:%s",
-                 g_gameState.players[winner].name, pot_before, winHandName);
-        fds = server.client_fds();
-        for (f = 0; f < (int)fds.size(); f++)
-            server.send_line_to(fds[f], win_msg);
 
         if (g_ui) guiServerUpdate(g_ui, &g_gameState);
 
@@ -625,8 +653,9 @@ static void serverNewRound(void)
     // reset betting state
     memset(g_playerBets, 0, sizeof(g_playerBets));
     memset(g_acted,       0, sizeof(g_acted));
-    g_currentBet  = 0;
-    g_botDelay    = 0;
+    g_currentBet = 0;
+    g_lastRaise  = 0;
+    g_botDelay   = 0;
 
     // post blinds
     sb = g_gameState.small_blind_seat;
@@ -775,6 +804,8 @@ int serverInit(int port)
     memset(g_seatFd,     -1, sizeof(g_seatFd));
     memset(g_playerBets,  0, sizeof(g_playerBets));
     memset(g_acted,        0, sizeof(g_acted));
+    g_currentBet = 0;
+    g_lastRaise  = 0;
     g_gameState.phase     = PREFLOP;
     g_gameState.game_mode = TEXASHOLDEM;
     g_realCount   = 0;
@@ -850,6 +881,7 @@ void ServerStartGame(void)
     memset(g_playerBets, 0, sizeof(g_playerBets));
     memset(g_acted,       0, sizeof(g_acted));
     g_currentBet = 0;
+    g_lastRaise  = 0;
     g_botDelay   = 0;
 
     // post blinds

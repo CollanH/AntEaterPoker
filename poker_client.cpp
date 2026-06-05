@@ -220,6 +220,33 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         GameUI *ui = guiGetGameUI();
         if (ui) guiShowWin(ui, name.c_str(), pts, hand.c_str());
     }
+    else if (msg.rfind("SPLIT:", 0) == 0) {
+        // SPLIT:<share>:<handname>:<name1>:<name2>:...
+        std::string        rest  = msg.substr(6);
+        int                share = 0;
+        std::string        hand;
+        std::vector<std::string> nameStrs;
+        std::vector<const char*> namePtrs;
+        size_t c1 = rest.find(':');
+        try { share = std::stoi(rest.substr(0, c1)); } catch (...) {}
+        if (c1 != std::string::npos) {
+            rest     = rest.substr(c1 + 1);
+            size_t c2 = rest.find(':');
+            hand      = (c2 != std::string::npos) ? rest.substr(0, c2) : rest;
+            if (c2 != std::string::npos) {
+                rest = rest.substr(c2 + 1);
+                while (!rest.empty()) {
+                    size_t sep = rest.find(':');
+                    nameStrs.push_back(rest.substr(0, sep));
+                    rest = (sep != std::string::npos) ? rest.substr(sep + 1) : "";
+                }
+            }
+        }
+        for (const auto &n : nameStrs) namePtrs.push_back(n.c_str());
+        GameUI *ui = guiGetGameUI();
+        if (ui && !namePtrs.empty())
+            guiShowSplitWin(ui, namePtrs.data(), (int)namePtrs.size(), share, hand.c_str());
+    }
     else if (msg.rfind("GAMEWIN:", 0) == 0) {
         // GAMEWIN:<name>:<points> — last player standing wins the whole game
         std::string rest  = msg.substr(8);
