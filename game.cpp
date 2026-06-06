@@ -344,36 +344,64 @@ HandScore BestHand(Card *cards, int n, GameMode mode)
     return best;
 }
 
-
-int DetermineWinner(GameState *gs)
+HandScore BestFiveCards(Card *cards, int n, GameMode mode, Card out[5])
 {
-    int winner;
+    HandScore best = {};
+    HandScore s;
+    Card five[5];
+    bool first;
+    int a, b, c, d, e;
+
+    first = true;
+    for (a = 0;   a < n - 4; a++)
+    for (b = a+1; b < n - 3; b++)
+    for (c = b+1; c < n - 2; c++)
+    for (d = c+1; d < n - 1; d++)
+    for (e = d+1; e < n;     e++)
+    {
+        five[0] = cards[a]; five[1] = cards[b]; five[2] = cards[c];
+        five[3] = cards[d]; five[4] = cards[e];
+        s = EvalFive(five, mode);
+        if (first || s > best)
+        {
+            best = s;
+            memcpy(out, five, 5 * sizeof(Card));
+            first = false;
+        }
+    }
+    return best;
+}
+
+
+int DetermineWinner(GameState *gs, int winners[MAX_PLAYERS], int *winnerCount)
+{
     HandScore best = {};
     HandScore s;
     HandScore omahaBest;
     HandScore os;
-    Card five[5];
-    Card pool[7];
-    bool first;
-    bool omahaFirst;
-    int seat;
-    int poolSize;
-    int h1;
-    int h2;
-    int c1;
-    int c2;
-    int c3;
-    int i;
+    Card      five[5];
+    Card      pool[7];
+    bool      first;
+    bool      omahaFirst;
+    int       seat;
+    int       poolSize;
+    int       h1;
+    int       h2;
+    int       c1;
+    int       c2;
+    int       c3;
+    int       i;
+    int       share;
+    int       remainder;
 
-    winner = -1;
-    first  = true;
+    *winnerCount = 0;
+    first        = true;
+
     for (seat = 0; seat < MAX_PLAYERS; seat++)
     {
         Player &p = gs->players[seat];
         if (!p.connected || p.folded)
-        {
             continue;
-        }
 
         if (gs->game_mode == SEVENSTUD)
         {
@@ -381,26 +409,26 @@ int DetermineWinner(GameState *gs)
         }
         else if (gs->game_mode == OMAHA)
         {
-            // must use exactly 2 hole cards + exactly 3 community cards
             memset(&omahaBest, 0, sizeof(omahaBest));
             omahaFirst = true;
-            for (h1 = 0;    h1 < p.hand_size - 1; h1++)
+            for (h1 = 0; h1 < p.hand_size - 1; h1++)
             {
-                for (h2 = h1+1; h2 < p.hand_size; h2++)
+                for (h2 = h1 + 1; h2 < p.hand_size; h2++)
                 {
                     for (c1 = 0; c1 < 3; c1++)
                     {
-                        for (c2 = c1+1; c2 < 4; c2++)
+                        for (c2 = c1 + 1; c2 < 4; c2++)
                         {
-                            for (c3 = c2+1; c3 < 5; c3++)
+                            for (c3 = c2 + 1; c3 < 5; c3++)
                             {
-                                five[0] = p.hand[h1];          five[1] = p.hand[h2];
-                                five[2] = gs->community[c1];   five[3] = gs->community[c2];
+                                five[0] = p.hand[h1];        five[1] = p.hand[h2];
+                                five[2] = gs->community[c1]; five[3] = gs->community[c2];
                                 five[4] = gs->community[c3];
                                 os = EvalFive(five, gs->game_mode);
                                 if (omahaFirst || os > omahaBest)
                                 {
-                                    omahaBest = os; omahaFirst = false;
+                                    omahaBest  = os;
+                                    omahaFirst = false;
                                 }
                             }
                         }
@@ -411,32 +439,39 @@ int DetermineWinner(GameState *gs)
         }
         else
         {
-            // TEXASHOLDEM / ANTEATER_MODE: best 5 from 2 hole + 5 community
             poolSize = 0;
-            for (i = 0; i < p.hand_size; i++)
-            {
-                pool[poolSize++] = p.hand[i];
-            }
-            for (i = 0; i < 5; i++)
-            {
-                pool[poolSize++] = gs->community[i];
-            }
+            for (i = 0; i < p.hand_size; i++) pool[poolSize++] = p.hand[i];
+            for (i = 0; i < 5; i++)           pool[poolSize++] = gs->community[i];
             s = BestHand(pool, poolSize, gs->game_mode);
         }
 
         if (first || s > best)
         {
-            best = s; winner = seat; first = false;
+            // new best hand — clear previous winners
+            best          = s;
+            winners[0]    = seat;
+            *winnerCount  = 1;
+            first         = false;
+        }
+        else if (!(s > best) && !(best > s))
+        {
+            // exact tie — add to winners list
+            winners[(*winnerCount)++] = seat;
         }
     }
 
-    if (winner >= 0)
-    {
-        gs->players[winner].points += gs->pot;
-        gs->pot = 0;
-    }
+    if (*winnerCount == 0)
+        return -1;
 
-    return winner;
+    // split pot evenly; remainder chips go to the first tied player (standard rule)
+    share     = gs->pot / *winnerCount;
+    remainder = gs->pot % *winnerCount;
+    for (i = 0; i < *winnerCount; i++)
+        gs->players[winners[i]].points += share;
+    gs->players[winners[0]].points += remainder;
+    gs->pot = 0;
+
+    return winners[0];
 }
 
 const char* HandRankName(HandRank rank)

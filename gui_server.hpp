@@ -15,6 +15,7 @@ struct ServerUI {
     GtkWidget *startBtn;
     GtkWidget *endBtn;
     GtkWidget *shutdownBtn;
+    GtkWidget *equityBtn;
     GtkWidget *kickBtns[MAX_PLAYERS];
     GameState state;
 };

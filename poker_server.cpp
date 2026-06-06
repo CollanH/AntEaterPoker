@@ -21,16 +21,58 @@ static int        g_seatFd[MAX_PLAYERS];   // seat → client fd for real player
 /* -------- Game Loop State -------- */
 static bool g_gameActive          = false;
 static int  g_currentBet          = 0;      // chips needed to call
+static int  g_lastRaise           = 0;      // size of the last raise increment — minimum re-raise
 static int  g_playerBets[MAX_PLAYERS];      // chips each player put in this round
 static bool g_acted[MAX_PLAYERS];            // has player acted this betting round?
 static int  g_botDelay            = 0;      // poll ticks before next bot action (~100ms each)
 static int  g_newRoundDelay       = 0;      // ticks after showdown before next round auto-starts
+static bool g_equityEnabled       = false;  // when true, broadcast win equity after each state
 static const int kTurnTimeLimitSeconds = 20;
 static int  g_pvpWaitSecs        = 0;      // server-side PvP waiting room countdown (seconds)
 static int  g_pvpWaitTicks       = 0;      // 100ms ticks within current second (10 per second)
 static int  g_gameOverDelay      = 0;      // ticks until END is broadcast after last-player-wins
 
+/* -------- Card Formatting -------- */
+
+static std::string cardStr(Card c)
+{
+    char buf[8];
+    const char *rank;
+    char rankBuf[4];
+    switch (c.rank) {
+        case 1:  rank = "A";  break;
+        case 11: rank = "J";  break;
+        case 12: rank = "Q";  break;
+        case 13: rank = "K";  break;
+        case 14: rank = "★1"; break;
+        case 15: rank = "★2"; break;
+        default: snprintf(rankBuf, sizeof(rankBuf), "%d", c.rank); rank = rankBuf; break;
+    }
+    const char *suit;
+    switch (c.suit) {
+        case SPADES:   suit = "S"; break;
+        case HEARTS:   suit = "H"; break;
+        case DIAMONDS: suit = "D"; break;
+        case CLUBS:    suit = "C"; break;
+        case ANTEATER: suit = "★"; break;
+        default:       suit = "?"; break;
+    }
+    snprintf(buf, sizeof(buf), "%s%s", rank, suit);
+    return buf;
+}
+
+static std::string fiveCardsStr(Card cards[5])
+{
+    std::string s;
+    for (int i = 0; i < 5; i++) {
+        if (i > 0) s += " ";
+        s += cardStr(cards[i]);
+    }
+    return s;
+}
+
 /* -------- Forward Declarations -------- */
+static void broadcastEquityIfEnabled(void);
 static void serverNotifyTurn(void);
 static void serverAdvanceTurn(void);
 static void serverBroadcastLastAction(const char *message);
@@ -160,7 +202,8 @@ static bool serverCheckGameOver(void)
     if (playersWithChips == 1)
     {
         server.update_game_state(g_gameState);
-        server.broadcast_game_state();
+        server.broadcast_game_state_personalized(g_seatFd, MAX_PLAYERS);
+        broadcastEquityIfEnabled();
         snprintf(winMsg, sizeof(winMsg), "GAMEWIN:%s:%d",
                  g_gameState.players[lastSeat].name,
                  g_gameState.players[lastSeat].points);
@@ -351,10 +394,18 @@ static std::string serverApplyAction(int seat, const char *atype, int amount)
         }
         else
         {
+            // enforce minimum re-raise: must be at least as large as the last raise
+            if (g_lastRaise > 0 && raise_amt < g_lastRaise)
+                raise_amt = g_lastRaise;
+            // re-cap after adjustment in case it now exceeds remaining chips
+            if (raise_amt > g_gameState.players[seat].points)
+                raise_amt = g_gameState.players[seat].points;
+
             g_gameState.players[seat].points -= raise_amt;
             g_playerBets[seat]               += raise_amt;
             g_gameState.pot                  += raise_amt;
             g_currentBet                      = g_playerBets[seat];
+            g_lastRaise                       = raise_amt;
 
             // everyone else must act again
             for (i = 0; i < MAX_PLAYERS; i++)
@@ -379,11 +430,10 @@ static std::string serverApplyAction(int seat, const char *atype, int amount)
 // resets bets, advances phase, deals community cards, triggers showdown if needed
 static void serverNextPhase(void)
 {
-    int winner;
-
     memset(g_playerBets, 0, sizeof(g_playerBets));
     memset(g_acted,       0, sizeof(g_acted));
     g_currentBet = 0;
+    g_lastRaise  = 0;
 
     if (serverActiveCount() <= 1)
     {
@@ -458,44 +508,98 @@ static void serverNextPhase(void)
         int               pot_before;
         std::vector<int>  fds;
         char              win_msg[128];
+        int               winners[MAX_PLAYERS];
+        int               winnerCount;
+        int               w;
         int               f;
 
-        pot_before    = g_gameState.pot;
-        winner        = DetermineWinner(&g_gameState);
+        pot_before   = g_gameState.pot;
+        DetermineWinner(&g_gameState, winners, &winnerCount);
         g_gameActive = false;
 
-        fprintf(stderr, "[SHOWDOWN] winner: seat %d  pot was %d\n", winner, pot_before);
+        fprintf(stderr, "[SHOWDOWN] winners: %d  pot was %d\n", winnerCount, pot_before);
 
-        // determine winning hand name to include in WIN message
-        const char *winHandName = "Unknown";
-        if (winner >= 0)
+        server.update_game_state(g_gameState);
+        server.broadcast_game_state_personalized(g_seatFd, MAX_PLAYERS);
+        broadcastEquityIfEnabled();
+
+        fds = server.client_fds();
+
+        // compute hand name and best 5 cards for each winner
         {
-            Player &wp = g_gameState.players[winner];
-            HandScore winScore = {};
-            if (g_gameState.game_mode == SEVENSTUD)
+            Card        bestCards[5] = {};
+            HandScore   winScore     = {};
+            std::string rankName;
+            std::string handLabel;
+            int         share;
+
+            // get hand rank name from first winner
             {
-                winScore = BestHand(wp.hand, wp.hand_size, g_gameState.game_mode);
+                Player &wp = g_gameState.players[winners[0]];
+                if (g_gameState.game_mode == SEVENSTUD)
+                {
+                    winScore = BestFiveCards(wp.hand, wp.hand_size,
+                                             g_gameState.game_mode, bestCards);
+                }
+                else
+                {
+                    Card pool[7];
+                    int  pSz = 0;
+                    for (int i = 0; i < wp.hand_size; i++) pool[pSz++] = wp.hand[i];
+                    for (int i = 0; i < 5; i++)            pool[pSz++] = g_gameState.community[i];
+                    winScore = BestFiveCards(pool, pSz, g_gameState.game_mode, bestCards);
+                }
+                rankName = HandRankName((HandRank)winScore.v[0]);
+            }
+
+            share = pot_before / winnerCount;
+
+            if (winnerCount == 1)
+            {
+                // single winner: "Pair|8S 8D KC QC 10H"  (| → \n on client)
+                handLabel = rankName + "|" + fiveCardsStr(bestCards);
+                snprintf(win_msg, sizeof(win_msg), "WIN:%s:%d:%s",
+                         g_gameState.players[winners[0]].name,
+                         pot_before, handLabel.c_str());
+                for (f = 0; f < (int)fds.size(); f++)
+                    server.send_line_to(fds[f], win_msg);
             }
             else
             {
-                Card pool[7];
-                int  pSz = 0;
-                for (int i = 0; i < wp.hand_size; i++)  pool[pSz++] = wp.hand[i];
-                for (int i = 0; i < 5; i++)              pool[pSz++] = g_gameState.community[i];
-                winScore = BestHand(pool, pSz, g_gameState.game_mode);
+                // split: "Pair|Player1: 8S 8D KC QC 10H|Player2: 8S 8D KD QC 10H"
+                // (| → \n on client, safe to embed in a single protocol line)
+                handLabel = rankName;
+                for (w = 0; w < winnerCount; w++)
+                {
+                    Card wCards[5] = {};
+                    Player &wp = g_gameState.players[winners[w]];
+                    if (g_gameState.game_mode == SEVENSTUD)
+                    {
+                        BestFiveCards(wp.hand, wp.hand_size,
+                                      g_gameState.game_mode, wCards);
+                    }
+                    else
+                    {
+                        Card pool[7];
+                        int  pSz = 0;
+                        for (int i = 0; i < wp.hand_size; i++) pool[pSz++] = wp.hand[i];
+                        for (int i = 0; i < 5; i++)            pool[pSz++] = g_gameState.community[i];
+                        BestFiveCards(pool, pSz, g_gameState.game_mode, wCards);
+                    }
+                    handLabel += "|";
+                    handLabel += std::string(wp.name) + ": " + fiveCardsStr(wCards);
+                }
+
+                char split_msg[512];
+                int  pos = snprintf(split_msg, sizeof(split_msg), "SPLIT:%d:%s",
+                                    share, handLabel.c_str());
+                for (w = 0; w < winnerCount && pos < (int)sizeof(split_msg) - 1; w++)
+                    pos += snprintf(split_msg + pos, sizeof(split_msg) - pos,
+                                   ":%s", g_gameState.players[winners[w]].name);
+                for (f = 0; f < (int)fds.size(); f++)
+                    server.send_line_to(fds[f], split_msg);
             }
-            winHandName = HandRankName((HandRank)winScore.v[0]);
         }
-
-        server.update_game_state(g_gameState);
-        server.broadcast_game_state();
-
-        // tell every client who won (WIN:<name>:<points>:<handname>)
-        snprintf(win_msg, sizeof(win_msg), "WIN:%s:%d:%s",
-                 g_gameState.players[winner].name, pot_before, winHandName);
-        fds = server.client_fds();
-        for (f = 0; f < (int)fds.size(); f++)
-            server.send_line_to(fds[f], win_msg);
 
         if (g_ui) guiServerUpdate(g_ui, &g_gameState);
 
@@ -508,7 +612,8 @@ static void serverNextPhase(void)
     serverStartTurnTimer();
 
     server.update_game_state(g_gameState);
-    server.broadcast_game_state();
+    server.broadcast_game_state_personalized(g_seatFd, MAX_PLAYERS);
+        broadcastEquityIfEnabled();
     if (g_ui) guiServerUpdate(g_ui, &g_gameState);
 
     // if first to act is human, notify them — bots are handled by pollTick
@@ -551,7 +656,8 @@ static void serverAdvanceTurn(void)
     g_gameState.current_seat = serverNextActiveSeat(g_gameState.current_seat);
 
     server.update_game_state(g_gameState);
-    server.broadcast_game_state();
+    server.broadcast_game_state_personalized(g_seatFd, MAX_PLAYERS);
+        broadcastEquityIfEnabled();
     if (g_ui) guiServerUpdate(g_ui, &g_gameState);
 
     serverNotifyTurn();
@@ -564,11 +670,15 @@ static void serverNewRound(void)
     int sb;
     int bb;
 
-    // reset per-player round state
+    // reset per-player round state — keep unnamed connected players folded (sitting out)
     for (i = 0; i < MAX_PLAYERS; i++)
     {
-        g_gameState.players[i].folded    = 0;
         g_gameState.players[i].hand_size = 0;
+        if (g_gameState.players[i].connected && !g_isBot[i] &&
+            g_gameState.players[i].name[0] == '\0')
+            g_gameState.players[i].folded = 1;
+        else
+            g_gameState.players[i].folded = 0;
     }
 
     // remove 0-point bots (they can't add coins); fold 0-point humans so they sit out
@@ -625,8 +735,9 @@ static void serverNewRound(void)
     // reset betting state
     memset(g_playerBets, 0, sizeof(g_playerBets));
     memset(g_acted,       0, sizeof(g_acted));
-    g_currentBet  = 0;
-    g_botDelay    = 0;
+    g_currentBet = 0;
+    g_lastRaise  = 0;
+    g_botDelay   = 0;
 
     // post blinds
     sb = g_gameState.small_blind_seat;
@@ -650,14 +761,15 @@ static void serverNewRound(void)
     g_gameActive  = true;
 
     server.update_game_state(g_gameState);
-    server.broadcast_game_state();
+    server.broadcast_game_state_personalized(g_seatFd, MAX_PLAYERS);
+        broadcastEquityIfEnabled();
 
-    // force clients to game screen and notify first player
+    // send GO only to named (logged-in) players — unnamed seats stay in lobby
+    for (i = 0; i < MAX_PLAYERS; i++)
     {
-        std::vector<int> fds = server.client_fds();
-        int              f;
-        for (f = 0; f < (int)fds.size(); f++)
-            server.send_line_to(fds[f], "GO");
+        if (!g_isBot[i] && g_gameState.players[i].connected &&
+            g_gameState.players[i].name[0] != '\0' && g_seatFd[i] >= 0)
+            server.send_line_to(g_seatFd[i], "GO");
     }
 
     if (g_ui) guiServerUpdate(g_ui, &g_gameState);
@@ -717,7 +829,8 @@ void ServerEndGame(void)
     memset(g_gameState.community, 0, sizeof(g_gameState.community));
 
     server.update_game_state(g_gameState);
-    server.broadcast_game_state();
+    server.broadcast_game_state_personalized(g_seatFd, MAX_PLAYERS);
+        broadcastEquityIfEnabled();
 
     fprintf(stderr, "[GAME] ended by server\n");
 }
@@ -756,7 +869,8 @@ void ServerKickPlayer(int seat)
         if (g_gameState.players[s].connected) g_gameState.num_players++;
 
     server.update_game_state(g_gameState);
-    server.broadcast_game_state();
+    server.broadcast_game_state_personalized(g_seatFd, MAX_PLAYERS);
+        broadcastEquityIfEnabled();
 
     fprintf(stderr, "[KICK] seat %d removed\n", seat);
 
@@ -775,6 +889,8 @@ int serverInit(int port)
     memset(g_seatFd,     -1, sizeof(g_seatFd));
     memset(g_playerBets,  0, sizeof(g_playerBets));
     memset(g_acted,        0, sizeof(g_acted));
+    g_currentBet = 0;
+    g_lastRaise  = 0;
     g_gameState.phase     = PREFLOP;
     g_gameState.game_mode = TEXASHOLDEM;
     g_realCount   = 0;
@@ -785,6 +901,63 @@ int serverInit(int port)
     return server.init(port) ? 0 : -1;
 }
 
+/* -------- Win Equity Toggle -------- */
+
+void ServerToggleEquity(void)
+{
+    g_equityEnabled = !g_equityEnabled;
+    fprintf(stderr, "[EQUITY] win equity display: %s\n", g_equityEnabled ? "ON" : "OFF");
+    if (g_equityEnabled && g_gameActive)
+    {
+        // push current equity to all clients immediately when turning on
+        broadcastEquityIfEnabled();
+    }
+    else if (!g_equityEnabled)
+    {
+        // send all -1s so clients clear their equity labels immediately
+        std::vector<int> fds = server.client_fds();
+        std::string clear_msg = "EQUITY:-1:-1:-1:-1:-1:-1:-1";
+        for (int f = 0; f < (int)fds.size(); f++)
+            server.send_line_to(fds[f], clear_msg);
+    }
+}
+
+bool ServerEquityEnabled(void)
+{
+    return g_equityEnabled;
+}
+
+// Computes Monte Carlo win rate for each active seat and broadcasts:
+//   EQUITY:<pct0>:<pct1>:...:<pct6>   (-1 = not in hand)
+static void broadcastEquityIfEnabled(void)
+{
+    if (!g_equityEnabled) return;
+
+    char        msg[128];
+    int         pos = 0;
+    int         i;
+    std::vector<int> fds = server.client_fds();
+
+    pos += snprintf(msg + pos, sizeof(msg) - pos, "EQUITY");
+    for (i = 0; i < MAX_PLAYERS; i++)
+    {
+        const Player &p = g_gameState.players[i];
+        if (!p.connected || p.folded || p.hand_size == 0)
+        {
+            pos += snprintf(msg + pos, sizeof(msg) - pos, ":-1");
+        }
+        else
+        {
+            double rate = monteCarloWinRate(&g_gameState, i, 500);
+            int    pct  = (int)(rate * 100.0 + 0.5);
+            pos += snprintf(msg + pos, sizeof(msg) - pos, ":%d", pct);
+        }
+    }
+
+    for (int f = 0; f < (int)fds.size(); f++)
+        server.send_line_to(fds[f], msg);
+}
+
 /* -------- Start Game -------- */
 
 // called by Start Game button or auto-triggered by pvai/pvp_start events
@@ -793,37 +966,84 @@ void ServerStartGame(void)
     int                 i;
     int                 sb;
     int                 bb;
+    int                 namedHumans;
+    int                 activePlayers;
     int                 added;
     std::vector<int>    fds;
 
     g_gameState.game_mode = g_pendingMode;
 
-    // only fill with bots if there aren't enough players to start a game
-    if (g_gameState.num_players < 2)
+    // count humans who have actually entered a username via join:
+    namedHumans = 0;
+    for (i = 0; i < MAX_PLAYERS; i++)
     {
-        added = 0;
+        if (g_gameState.players[i].connected && !g_isBot[i] &&
+            g_gameState.players[i].name[0] != '\0')
+            namedHumans++;
+    }
+
+    // refuse to start with no logged-in players
+    if (namedHumans == 0)
+    {
+        if (g_ui)
+        {
+            gtk_label_set_text(GTK_LABEL(g_ui->statusLabel),
+                               "status: waiting for players to log in...");
+            gtk_widget_set_sensitive(g_ui->startBtn, TRUE);
+        }
+        fprintf(stderr, "[GAME] start blocked — no named players\n");
+        return;
+    }
+
+    // mark unnamed-but-connected seats as folded so they are skipped for
+    // dealing and turns; they remain connected and can late-join next hand
+    for (i = 0; i < MAX_PLAYERS; i++)
+    {
+        if (g_gameState.players[i].connected && !g_isBot[i] &&
+            g_gameState.players[i].name[0] == '\0')
+        {
+            g_gameState.players[i].folded = 1;
+        }
+    }
+
+    // count active participants (named humans + any existing bots)
+    activePlayers = 0;
+    for (i = 0; i < MAX_PLAYERS; i++)
+    {
+        if (g_gameState.players[i].connected && !g_gameState.players[i].folded)
+            activePlayers++;
+    }
+
+    // fill empty seats with bots only when exactly 1 human is playing (PvAI)
+    // with 2+ humans it is PvP — no bots added
+    added = 0;
+    if (namedHumans == 1)
+    {
         for (i = 0; i < MAX_PLAYERS && added < 3; i++)
         {
             if (!g_gameState.players[i].connected)
             {
-                g_isBot[i]                  = true;
-                g_botProfile[i]             = BOT_ALDRICH;
+                g_isBot[i]                          = true;
+                g_botProfile[i]                     = BOT_ALDRICH;
                 g_gameState.players[i].connected    = 1;
                 g_gameState.players[i].seat         = i;
                 g_gameState.players[i].points       = 500;
+                g_gameState.players[i].folded       = 0;
                 snprintf(g_gameState.players[i].name,
                          sizeof(g_gameState.players[i].name),
                          "Bot %d", i + 1);
                 g_gameState.num_players++;
+                activePlayers++;
                 added++;
             }
         }
     }
 
-    // give every connected player 500 starting points if they have none
+    // give every active (non-folded) player 500 starting points if they have none
     for (i = 0; i < MAX_PLAYERS; i++)
     {
-        if (g_gameState.players[i].connected && g_gameState.players[i].points == 0)
+        if (g_gameState.players[i].connected && !g_gameState.players[i].folded &&
+            g_gameState.players[i].points == 0)
             g_gameState.players[i].points = 500;
     }
 
@@ -835,13 +1055,28 @@ void ServerStartGame(void)
         deck.dealHoleCards();
     }
 
-    // reset folded flags before using serverNextActiveSeat
+    // reset folded flags — but keep unnamed connected players folded (they are sitting out)
     for (i = 0; i < MAX_PLAYERS; i++)
-        g_gameState.players[i].folded = 0;
+    {
+        if (g_gameState.players[i].connected && !g_isBot[i] &&
+            g_gameState.players[i].name[0] == '\0')
+            g_gameState.players[i].folded = 1; // stays out until they log in
+        else
+            g_gameState.players[i].folded = 0;
+    }
 
-    // set seats — walk active seats so non-contiguous indices work correctly
+    // find first active seat for dealer (skip unnamed/sitting-out seats)
     g_gameState.phase            = PREFLOP;
-    g_gameState.dealer_seat      = 0;
+    g_gameState.dealer_seat      = -1;
+    for (i = 0; i < MAX_PLAYERS; i++)
+    {
+        if (g_gameState.players[i].connected && !g_gameState.players[i].folded)
+        {
+            g_gameState.dealer_seat = i;
+            break;
+        }
+    }
+    if (g_gameState.dealer_seat < 0) g_gameState.dealer_seat = 0;
     g_gameState.small_blind_seat = serverNextActiveSeat(g_gameState.dealer_seat);
     g_gameState.big_blind_seat   = serverNextActiveSeat(g_gameState.small_blind_seat);
     g_gameState.current_seat     = serverNextActiveSeat(g_gameState.big_blind_seat);
@@ -850,6 +1085,7 @@ void ServerStartGame(void)
     memset(g_playerBets, 0, sizeof(g_playerBets));
     memset(g_acted,       0, sizeof(g_acted));
     g_currentBet = 0;
+    g_lastRaise  = 0;
     g_botDelay   = 0;
 
     // post blinds
@@ -886,12 +1122,16 @@ void ServerStartGame(void)
     }
 
     server.update_game_state(g_gameState);
-    server.broadcast_game_state();
+    server.broadcast_game_state_personalized(g_seatFd, MAX_PLAYERS);
+        broadcastEquityIfEnabled();
 
-    // force all clients to the game screen immediately
-    fds = server.client_fds();
-    for (i = 0; i < (int)fds.size(); i++)
-        server.send_line_to(fds[i], "GO");
+    // send GO only to named (logged-in) players — unnamed seats stay in lobby
+    for (i = 0; i < MAX_PLAYERS; i++)
+    {
+        if (!g_isBot[i] && g_gameState.players[i].connected &&
+            g_gameState.players[i].name[0] != '\0' && g_seatFd[i] >= 0)
+            server.send_line_to(g_seatFd[i], "GO");
+    }
 
     if (g_ui != nullptr)
         guiServerUpdate(g_ui, &g_gameState);
@@ -1007,7 +1247,7 @@ static gboolean pollTick(gpointer data)
                 g_seatFd[seat]              = events[i].client_fd;
                 g_gameState.players[seat].connected = 1;
                 g_gameState.players[seat].seat      = seat;
-                g_gameState.players[seat].folded    = 0;
+                g_gameState.players[seat].folded    = g_gameActive ? 1 : 0;
                 g_gameState.players[seat].hand_size = 0;
                 memset(g_gameState.players[seat].name, 0, sizeof(g_gameState.players[seat].name));
             }
@@ -1024,6 +1264,8 @@ static gboolean pollTick(gpointer data)
         {
             // auto-fold the disconnected human player if mid-game
             s = serverFindHumanSeatByFd(events[i].client_fd);
+            bool wasCurrentSeat = (s >= 0 && g_gameActive &&
+                                   g_gameState.current_seat == s);
             if (s >= 0)
             {
                 if (g_gameActive)
@@ -1039,6 +1281,8 @@ static gboolean pollTick(gpointer data)
 
             if (g_gameActive && serverActiveCount() <= 1)
                 serverNextPhase();
+            else if (wasCurrentSeat)
+                serverAdvanceTurn();  // don't leave the game stuck on a disconnected seat
             if (serverStopIfOnlyBotsRemain())
                 return G_SOURCE_REMOVE;
         }
@@ -1159,6 +1403,8 @@ static gboolean pollTick(gpointer data)
             else if (payload == "leave")
             {
                 s = serverFindHumanSeatByFd(events[i].client_fd);
+                bool wasLeavingSeat = (s >= 0 && g_gameActive &&
+                                       g_gameState.current_seat == s);
                 if (s >= 0)
                 {
                     if (g_gameActive)
@@ -1174,6 +1420,8 @@ static gboolean pollTick(gpointer data)
 
                 if (g_gameActive && serverActiveCount() <= 1)
                     serverNextPhase();
+                else if (wasLeavingSeat)
+                    serverAdvanceTurn();
                 if (serverStopIfOnlyBotsRemain())
                     return G_SOURCE_REMOVE;
             }
@@ -1252,7 +1500,8 @@ static gboolean pollTick(gpointer data)
     if (changed)
     {
         server.update_game_state(g_gameState);
-        server.broadcast_game_state();
+        server.broadcast_game_state_personalized(g_seatFd, MAX_PLAYERS);
+        broadcastEquityIfEnabled();
         if (g_ui != nullptr)
             guiServerUpdate(g_ui, &g_gameState);
     }

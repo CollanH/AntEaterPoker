@@ -83,6 +83,8 @@ struct GameUI{
     int secondsRemaining = 0;
     int mySeat = 0;
     int addPointsCount = 0;
+    int equityPct = -1;          // -1 = not available; 0-100 = win % from server
+    std::string lastHandText;    // bare "Hand: 9C 6C" — used to refresh label when equity arrives
 
     std::function<void(const std::string&, int)> onAction; 
 };
@@ -93,6 +95,7 @@ void guiClientInit(int argc, char **argv, Client *client,
 void guiRenderGame(GameUI *ui, const GameState *gs, int mySeat); 
 void guiEnableButtons(GameUI *ui, int canCheck, int currentBet); 
 void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon, const char *handName = "");
+void guiShowSplitWin(GameUI *ui, const char **names, int count, int share, const char *handName);
 void guiShowGameWin(GameUI *ui, const char *winnerName);
 void guiShowError(LoginUI *ui, const char *message); 
 void guiModeSelect(GameModeUI *ui); 

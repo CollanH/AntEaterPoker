@@ -1201,10 +1201,14 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
     if (ui->handLabel) {
         const Player &me = gs->players[mySeat];
         if (mySeat >= 0 && mySeat < MAX_PLAYERS && me.connected && me.hand_size > 0) {
-            gtk_label_set_text(GTK_LABEL(ui->handLabel),
-                               ("Hand: " + handAbbrev(me.hand, me.hand_size)).c_str());
+            ui->lastHandText = "Hand: " + handAbbrev(me.hand, me.hand_size);
+            std::string labelText = ui->lastHandText;
+            if (ui->equityPct >= 0)
+                labelText += "  |  Win: " + std::to_string(ui->equityPct) + "%";
+            gtk_label_set_text(GTK_LABEL(ui->handLabel), labelText.c_str());
             gtk_widget_show(ui->handLabel);
         } else {
+            ui->lastHandText.clear();
             gtk_widget_hide(ui->handLabel);
         }
     }
@@ -1251,13 +1255,52 @@ void guiEnableButtons(GameUI *ui, int canCheck, int currentBet) {
 /////////////////guishow win//////////////
 void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon, const char *handName) {
     if (!ui) return;
-    char buf[192];
-    if (handName && handName[0])
-        std::snprintf(buf, sizeof(buf), "%s wins! (+%d pts)\n%s", winnerName, pointsWon, handName);
-    else
+    char buf[512];
+    if (handName && handName[0]) {
+        // replace '|' with '\n' — server uses | as line-safe separator
+        std::string hn(handName);
+        for (char &c : hn) if (c == '|') c = '\n';
+        std::snprintf(buf, sizeof(buf), "%s wins! (+%d pts)\n%s", winnerName, pointsWon, hn.c_str());
+    } else {
         std::snprintf(buf, sizeof(buf), "%s wins round! (+%d pts)", winnerName, pointsWon);
+    }
     gtk_label_set_text(GTK_LABEL(ui->winnerLabel), buf);
     if (ui->lastActionSourceID != 0) {
+        g_source_remove(ui->lastActionSourceID);
+        ui->lastActionSourceID = 0;
+    }
+    if (ui->lastActionOverlay)
+        gtk_widget_hide(ui->lastActionOverlay);
+    gtk_widget_show(ui->winnerOverlay);
+    disableActionBtn(ui);
+}
+
+void guiShowSplitWin(GameUI *ui, const char **names, int count, int share, const char *handName)
+{
+    if (!ui) return;
+    char buf[256];
+    char nameList[192];
+    int  pos;
+    int  i;
+
+    pos = 0;
+    for (i = 0; i < count && pos < (int)sizeof(nameList) - 2; i++)
+    {
+        if (i > 0) pos += snprintf(nameList + pos, sizeof(nameList) - pos, " & ");
+        pos += snprintf(nameList + pos, sizeof(nameList) - pos, "%s", names[i]);
+    }
+
+    if (handName && handName[0]) {
+        std::string hn(handName);
+        for (char &c : hn) if (c == '|') c = '\n';
+        snprintf(buf, sizeof(buf), "Split Pot!\n%s\n+%d pts each\n%s", nameList, share, hn.c_str());
+    } else {
+        snprintf(buf, sizeof(buf), "Split Pot!\n%s\n+%d pts each", nameList, share);
+    }
+
+    gtk_label_set_text(GTK_LABEL(ui->winnerLabel), buf);
+    if (ui->lastActionSourceID != 0)
+    {
         g_source_remove(ui->lastActionSourceID);
         ui->lastActionSourceID = 0;
     }

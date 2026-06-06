@@ -349,12 +349,12 @@ void testDealSevenStud()
     gs = makeState(2, SEVENSTUD);
     DeckManager deck(gs);
     deck.setupDeck(SEVENSTUD);
-    deck.dealHoleCards();
+    deck.dealHoleCards(); // deals 3 cards (initial street: 2 down + 1 up)
     for (i = 0; i < 2; i++)
     {
-        assert(gs.players[i].hand_size == 7);
+        assert(gs.players[i].hand_size == 3);
     }
-    assert(gs.deck_size == 52 - 14);
+    assert(gs.deck_size == 52 - 6);
     printf("PASS: testDealSevenStud\n");
 }
 
@@ -393,26 +393,31 @@ void testDealSkipsDisconnected()
 void testWinnerHigherPairWins()
 {
     GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
     int winner;
 
     gs = makeState(2, TEXASHOLDEM);
-    gs.community[0] = makeCard(2, SPADES);
-    gs.community[1] = makeCard(3, CLUBS);
-    gs.community[2] = makeCard(4, HEARTS);
-    gs.community[3] = makeCard(5, DIAMONDS);
-    gs.community[4] = makeCard(6, SPADES);
+    // board: 2-4-7-9-Q  (no straight, no flush — pairs dominate)
+    gs.community[0] = makeCard(2,  SPADES);
+    gs.community[1] = makeCard(4,  CLUBS);
+    gs.community[2] = makeCard(7,  HEARTS);
+    gs.community[3] = makeCard(9,  DIAMONDS);
+    gs.community[4] = makeCard(12, SPADES);
 
-    gs.players[0].hand[0] = makeCard(13, SPADES);
+    gs.players[0].hand[0] = makeCard(13, SPADES); // K-K vs board → K-K-Q-9-7
     gs.players[0].hand[1] = makeCard(13, CLUBS);
     gs.players[0].hand_size = 2;
 
-    gs.players[1].hand[0] = makeCard(11, SPADES);
+    gs.players[1].hand[0] = makeCard(11, SPADES); // J-J vs board → J-J-Q-9-7
     gs.players[1].hand[1] = makeCard(11, CLUBS);
     gs.players[1].hand_size = 2;
 
     gs.pot = 50;
-    winner = DetermineWinner(&gs);
+    winner = DetermineWinner(&gs, winners, &winnerCount);
     assert(winner == 0);
+    assert(winnerCount == 1);
+    assert(winners[0] == 0);
     assert(gs.players[0].points == 150);
     assert(gs.pot == 0);
     printf("PASS: testWinnerHigherPairWins\n");
@@ -421,6 +426,8 @@ void testWinnerHigherPairWins()
 void testWinnerFoldedPlayerExcluded()
 {
     GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
     int winner;
 
     gs = makeState(3, TEXASHOLDEM);
@@ -444,7 +451,7 @@ void testWinnerFoldedPlayerExcluded()
     gs.players[2].hand_size = 2;
 
     gs.pot = 60;
-    winner = DetermineWinner(&gs);
+    winner = DetermineWinner(&gs, winners, &winnerCount);
     assert(winner != 0);
     printf("PASS: testWinnerFoldedPlayerExcluded\n");
 }
@@ -452,6 +459,8 @@ void testWinnerFoldedPlayerExcluded()
 void testWinnerPotAwarded()
 {
     GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
 
     gs = makeState(2, TEXASHOLDEM);
     gs.community[0] = makeCard(2, SPADES);
@@ -471,10 +480,343 @@ void testWinnerPotAwarded()
     gs.players[1].points = 100;
 
     gs.pot = 80;
-    DetermineWinner(&gs);
+    DetermineWinner(&gs, winners, &winnerCount);
     assert(gs.pot == 0);
     assert(gs.players[0].points + gs.players[1].points == 280);
     printf("PASS: testWinnerPotAwarded\n");
+}
+
+// ── Split pot tests ──────────────────────────────────────────────────────────
+
+// Both players share the same best hand from the board (four Aces + K board,
+// both hold irrelevant low cards) — identical HandScore → split.
+void testSplitPotTwoWay()
+{
+    GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
+
+    gs = makeState(2, TEXASHOLDEM);
+    // board: A-A-A-A-K  (four of a kind Aces with King kicker)
+    gs.community[0] = makeCard(1,  SPADES);
+    gs.community[1] = makeCard(1,  HEARTS);
+    gs.community[2] = makeCard(1,  DIAMONDS);
+    gs.community[3] = makeCard(1,  CLUBS);
+    gs.community[4] = makeCard(13, SPADES);
+
+    // seat 0: 2♥ 3♣  — best 5 from 7 = A-A-A-A-K (board)
+    gs.players[0].hand[0] = makeCard(2, HEARTS);
+    gs.players[0].hand[1] = makeCard(3, CLUBS);
+    gs.players[0].hand_size = 2;
+    gs.players[0].points = 100;
+
+    // seat 1: 4♦ 5♠  — best 5 from 7 = A-A-A-A-K (board)
+    gs.players[1].hand[0] = makeCard(4, DIAMONDS);
+    gs.players[1].hand[1] = makeCard(5, SPADES);
+    gs.players[1].hand_size = 2;
+    gs.players[1].points = 100;
+
+    gs.pot = 100;
+    DetermineWinner(&gs, winners, &winnerCount);
+
+    assert(winnerCount == 2);
+    assert(gs.pot == 0);
+    assert(gs.players[0].points == 150);  // 100 + 50
+    assert(gs.players[1].points == 150);
+    printf("PASS: testSplitPotTwoWay  both 150 pts, pot=0, winnerCount=2\n");
+}
+
+// Three-way split: board gives all three players the same four-of-a-kind.
+void testSplitPotThreeWay()
+{
+    GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
+
+    gs = makeState(3, TEXASHOLDEM);
+    gs.community[0] = makeCard(1,  SPADES);
+    gs.community[1] = makeCard(1,  HEARTS);
+    gs.community[2] = makeCard(1,  DIAMONDS);
+    gs.community[3] = makeCard(1,  CLUBS);
+    gs.community[4] = makeCard(13, SPADES);
+
+    gs.players[0].hand[0] = makeCard(2, HEARTS);   gs.players[0].hand[1] = makeCard(3, CLUBS);
+    gs.players[1].hand[0] = makeCard(4, DIAMONDS); gs.players[1].hand[1] = makeCard(5, SPADES);
+    gs.players[2].hand[0] = makeCard(6, HEARTS);   gs.players[2].hand[1] = makeCard(7, CLUBS);
+    gs.players[0].hand_size = gs.players[1].hand_size = gs.players[2].hand_size = 2;
+    gs.players[0].points = gs.players[1].points = gs.players[2].points = 100;
+
+    gs.pot = 99; // indivisible: 33 each, 0 remainder
+    DetermineWinner(&gs, winners, &winnerCount);
+
+    assert(winnerCount == 3);
+    assert(gs.pot == 0);
+    assert(gs.players[0].points == 133);
+    assert(gs.players[1].points == 133);
+    assert(gs.players[2].points == 133);
+    printf("PASS: testSplitPotThreeWay  all 133 pts, pot=0, winnerCount=3\n");
+}
+
+// Odd remainder goes to first winner (seat 0) — pot=101, 3 players → 33 each + 2 remainder.
+void testSplitPotOddRemainder()
+{
+    GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
+
+    gs = makeState(3, TEXASHOLDEM);
+    gs.community[0] = makeCard(1,  SPADES);
+    gs.community[1] = makeCard(1,  HEARTS);
+    gs.community[2] = makeCard(1,  DIAMONDS);
+    gs.community[3] = makeCard(1,  CLUBS);
+    gs.community[4] = makeCard(13, SPADES);
+
+    gs.players[0].hand[0] = makeCard(2, HEARTS);   gs.players[0].hand[1] = makeCard(3, CLUBS);
+    gs.players[1].hand[0] = makeCard(4, DIAMONDS); gs.players[1].hand[1] = makeCard(5, SPADES);
+    gs.players[2].hand[0] = makeCard(6, HEARTS);   gs.players[2].hand[1] = makeCard(7, CLUBS);
+    gs.players[0].hand_size = gs.players[1].hand_size = gs.players[2].hand_size = 2;
+    gs.players[0].points = gs.players[1].points = gs.players[2].points = 100;
+
+    gs.pot = 101; // 33 each + remainder 2 → seat 0 gets 35
+    DetermineWinner(&gs, winners, &winnerCount);
+
+    assert(winnerCount == 3);
+    assert(gs.pot == 0);
+    int total = gs.players[0].points + gs.players[1].points + gs.players[2].points;
+    assert(total == 401);                   // 300 start + 101 pot
+    assert(gs.players[1].points == 133);    // even share
+    assert(gs.players[2].points == 133);
+    assert(gs.players[0].points == 135);    // share + remainder
+    printf("PASS: testSplitPotOddRemainder  seat0=135 seat1=133 seat2=133, total=%d\n", total);
+}
+
+// Uneven split: pot=100, 3 players → floor(100/3)=33 each, remainder 1 → seat 0 gets 34.
+// Demonstrates integer floor division — no player gets a fraction; leftover goes to seat 0.
+void testSplitPotFloorDivision()
+{
+    GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
+
+    gs = makeState(3, TEXASHOLDEM);
+    gs.community[0] = makeCard(1,  SPADES);
+    gs.community[1] = makeCard(1,  HEARTS);
+    gs.community[2] = makeCard(1,  DIAMONDS);
+    gs.community[3] = makeCard(1,  CLUBS);
+    gs.community[4] = makeCard(13, SPADES);
+
+    gs.players[0].hand[0] = makeCard(2, HEARTS);   gs.players[0].hand[1] = makeCard(3, CLUBS);
+    gs.players[1].hand[0] = makeCard(4, DIAMONDS); gs.players[1].hand[1] = makeCard(5, SPADES);
+    gs.players[2].hand[0] = makeCard(6, HEARTS);   gs.players[2].hand[1] = makeCard(7, CLUBS);
+    gs.players[0].hand_size = gs.players[1].hand_size = gs.players[2].hand_size = 2;
+    gs.players[0].points = gs.players[1].points = gs.players[2].points = 0;
+
+    gs.pot = 100; // 100 / 3 = 33 remainder 1  → seat0 gets 34, seat1 and seat2 get 33
+    DetermineWinner(&gs, winners, &winnerCount);
+
+    assert(winnerCount == 3);
+    assert(gs.pot == 0);
+    assert(gs.players[0].points == 34); // floor share + 1 remainder
+    assert(gs.players[1].points == 33); // floor share only
+    assert(gs.players[2].points == 33);
+    assert(gs.players[0].points + gs.players[1].points + gs.players[2].points == 100);
+    printf("PASS: testSplitPotFloorDivision  100/3 -> seat0=%d seat1=%d seat2=%d (no chip lost)\n",
+           gs.players[0].points, gs.players[1].points, gs.players[2].points);
+}
+
+// 7-player split: all 7 players board the same four-of-a-kind.
+// pot=100: 100/7=14 each, remainder 2 → seat 0 gets 16, seats 1-6 get 14.
+void testSplitPotSevenWay()
+{
+    GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
+    int i;
+
+    gs = makeState(7, TEXASHOLDEM);
+    gs.community[0] = makeCard(1,  SPADES);
+    gs.community[1] = makeCard(1,  HEARTS);
+    gs.community[2] = makeCard(1,  DIAMONDS);
+    gs.community[3] = makeCard(1,  CLUBS);
+    gs.community[4] = makeCard(13, SPADES);
+
+    // all 7 players hold irrelevant low cards — board gives everyone A-A-A-A-K
+    for (i = 0; i < 7; i++)
+    {
+        gs.players[i].hand[0] = makeCard(2 + i, HEARTS);
+        gs.players[i].hand[1] = makeCard(3 + i, CLUBS);
+        gs.players[i].hand_size = 2;
+        gs.players[i].points   = 0;
+    }
+
+    gs.pot = 100; // 100/7 = 14 remainder 2 → seat0 gets 16, seats 1-6 get 14
+    DetermineWinner(&gs, winners, &winnerCount);
+
+    assert(winnerCount == 7);
+    assert(gs.pot == 0);
+    assert(gs.players[0].points == 16); // 14 + 2 remainder
+    for (i = 1; i < 7; i++)
+        assert(gs.players[i].points == 14);
+
+    int total = 0;
+    for (i = 0; i < 7; i++) total += gs.players[i].points;
+    assert(total == 100); // no chip lost or created
+    printf("PASS: testSplitPotSevenWay  100/7 -> seat0=%d seats1-6=%d each, total=%d\n",
+           gs.players[0].points, gs.players[1].points, total);
+}
+
+// Board-plays pair split: both players hold different low cards but the board
+// gives both the same best hand — Pair of 8s, K, Q, 10 kickers.
+// Replicates the live game situation seen in the logs.
+void testSplitPotBoardPlaysPair()
+{
+    GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
+
+    gs = makeState(2, TEXASHOLDEM);
+    // community: 10♥ 7♦ 8♣ Q♣ 8♦  (pair of 8s on board)
+    gs.community[0] = makeCard(10, HEARTS);
+    gs.community[1] = makeCard(7,  DIAMONDS);
+    gs.community[2] = makeCard(8,  CLUBS);
+    gs.community[3] = makeCard(12, CLUBS);
+    gs.community[4] = makeCard(8,  DIAMONDS);
+
+    // seat 0: 2♠ K♣  → best 5 = 8-8-K-Q-10 (pair of 8s)
+    gs.players[0].hand[0] = makeCard(2,  SPADES);
+    gs.players[0].hand[1] = makeCard(13, CLUBS);
+    gs.players[0].hand_size = 2;
+    gs.players[0].points = 100;
+
+    // seat 1: 6♥ K♦  → best 5 = 8-8-K-Q-10 (pair of 8s, same kickers)
+    gs.players[1].hand[0] = makeCard(6,  HEARTS);
+    gs.players[1].hand[1] = makeCard(13, DIAMONDS);
+    gs.players[1].hand_size = 2;
+    gs.players[1].points = 100;
+
+    gs.pot = 100;
+    DetermineWinner(&gs, winners, &winnerCount);
+
+    assert(winnerCount == 2);
+    assert(gs.pot == 0);
+    assert(gs.players[0].points == 150);
+    assert(gs.players[1].points == 150);
+    printf("PASS: testSplitPotBoardPlaysPair  8-8-K-Q-10 vs 8-8-K-Q-10 → split\n");
+}
+
+// Kicker breaks the tie: same board pair but different hole-card kickers.
+// seat 0 has K kicker, seat 1 has J kicker → seat 0 wins outright, no split.
+void testNonSplitDifferentKicker()
+{
+    GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
+
+    gs = makeState(2, TEXASHOLDEM);
+    // community: 10♥ 7♦ 8♣ Q♣ 8♦  (pair of 8s on board)
+    gs.community[0] = makeCard(10, HEARTS);
+    gs.community[1] = makeCard(7,  DIAMONDS);
+    gs.community[2] = makeCard(8,  CLUBS);
+    gs.community[3] = makeCard(12, CLUBS);
+    gs.community[4] = makeCard(8,  DIAMONDS);
+
+    // seat 0: 2♠ K♣  → best 5 = 8-8-K-Q-10
+    gs.players[0].hand[0] = makeCard(2,  SPADES);
+    gs.players[0].hand[1] = makeCard(13, CLUBS);
+    gs.players[0].hand_size = 2;
+    gs.players[0].points = 100;
+
+    // seat 1: 6♥ J♦  → best 5 = 8-8-Q-J-10  (J kicker, lower than K)
+    gs.players[1].hand[0] = makeCard(6,  HEARTS);
+    gs.players[1].hand[1] = makeCard(11, DIAMONDS);
+    gs.players[1].hand_size = 2;
+    gs.players[1].points = 100;
+
+    gs.pot = 100;
+    DetermineWinner(&gs, winners, &winnerCount);
+
+    assert(winnerCount == 1);
+    assert(winners[0] == 0);   // seat 0 wins — K kicker beats J kicker
+    assert(gs.players[0].points == 200);
+    assert(gs.players[1].points == 100);
+    assert(gs.pot == 0);
+    printf("PASS: testNonSplitDifferentKicker  8-8-K-Q-10 beats 8-8-Q-J-10, no split\n");
+}
+
+// High-card split: board dominates, both players' hole cards are irrelevant.
+// Community A-K-Q-J-9 rainbow — both players hold low cards below 9.
+void testSplitPotHighCardBoard()
+{
+    GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
+
+    gs = makeState(2, TEXASHOLDEM);
+    // community: A♠ K♥ Q♦ J♣ 9♠ — high card A-K-Q-J-9 is the best possible hand
+    gs.community[0] = makeCard(1,  SPADES);
+    gs.community[1] = makeCard(13, HEARTS);
+    gs.community[2] = makeCard(12, DIAMONDS);
+    gs.community[3] = makeCard(11, CLUBS);
+    gs.community[4] = makeCard(9,  SPADES);
+
+    // seat 0: 2♠ 3♥ — both below 9, board plays entirely
+    gs.players[0].hand[0] = makeCard(2, SPADES);
+    gs.players[0].hand[1] = makeCard(3, HEARTS);
+    gs.players[0].hand_size = 2;
+    gs.players[0].points = 100;
+
+    // seat 1: 4♦ 5♣ — also below 9, same board plays
+    gs.players[1].hand[0] = makeCard(4, DIAMONDS);
+    gs.players[1].hand[1] = makeCard(5, CLUBS);
+    gs.players[1].hand_size = 2;
+    gs.players[1].points = 100;
+
+    gs.pot = 80;
+    DetermineWinner(&gs, winners, &winnerCount);
+
+    assert(winnerCount == 2);
+    assert(gs.pot == 0);
+    assert(gs.players[0].points == 140);
+    assert(gs.players[1].points == 140);
+    printf("PASS: testSplitPotHighCardBoard  A-K-Q-J-9 board plays for both → split\n");
+}
+
+// Folded player is never a split winner even if they would have tied.
+void testSplitPotIgnoresFolded()
+{
+    GameState gs;
+    int winners[MAX_PLAYERS];
+    int winnerCount;
+    int i;
+
+    gs = makeState(3, TEXASHOLDEM);
+    gs.community[0] = makeCard(1,  SPADES);
+    gs.community[1] = makeCard(1,  HEARTS);
+    gs.community[2] = makeCard(1,  DIAMONDS);
+    gs.community[3] = makeCard(1,  CLUBS);
+    gs.community[4] = makeCard(13, SPADES);
+
+    // seat 0 folded — would otherwise tie
+    gs.players[0].hand[0] = makeCard(2, HEARTS);   gs.players[0].hand[1] = makeCard(3, CLUBS);
+    gs.players[0].hand_size = 2;
+    gs.players[0].folded = 1;
+
+    gs.players[1].hand[0] = makeCard(4, DIAMONDS); gs.players[1].hand[1] = makeCard(5, SPADES);
+    gs.players[2].hand[0] = makeCard(6, HEARTS);   gs.players[2].hand[1] = makeCard(7, CLUBS);
+    gs.players[1].hand_size = gs.players[2].hand_size = 2;
+    gs.players[0].points = gs.players[1].points = gs.players[2].points = 100;
+
+    gs.pot = 100;
+    DetermineWinner(&gs, winners, &winnerCount);
+
+    assert(winnerCount == 2);
+    // verify seat 0 is not in winners[]
+    for (i = 0; i < winnerCount; i++)
+        assert(winners[i] != 0);
+    assert(gs.players[1].points == 150);
+    assert(gs.players[2].points == 150);
+    assert(gs.players[0].points == 100); // folded, untouched
+    printf("PASS: testSplitPotIgnoresFolded  seats 1&2 split, seat 0 (folded) unchanged\n");
 }
 
 // ── NextTurn tests ───────────────────────────────────────────────────────────
@@ -565,6 +907,17 @@ int main()
     testWinnerHigherPairWins();
     testWinnerFoldedPlayerExcluded();
     testWinnerPotAwarded();
+
+    printf("\n=== Split Pot ===\n");
+    testSplitPotTwoWay();
+    testSplitPotThreeWay();
+    testSplitPotOddRemainder();
+    testSplitPotFloorDivision();
+    testSplitPotSevenWay();
+    testSplitPotBoardPlaysPair();
+    testNonSplitDifferentKicker();
+    testSplitPotHighCardBoard();
+    testSplitPotIgnoresFolded();
 
     printf("\n=== NextTurn ===\n");
     testNextTurnBasic();
