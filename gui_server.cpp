@@ -58,6 +58,8 @@ static const char *modeToString(GameMode m) {
 extern void ServerStartGame();
 extern void ServerEndGame();
 extern void ServerShutdown();
+extern void ServerToggleEquity();
+extern bool ServerEquityEnabled();
 
 // callback for start game button click
 static void onStartClicked(GtkWidget *widget, gpointer data) {
@@ -80,6 +82,20 @@ static void onEndGameClicked(GtkWidget *widget, gpointer data) {
 // callback for shutdown button click — notifies all clients before quitting
 static void onShutdownClicked(GtkWidget *widget, gpointer data) {
     ServerShutdown();
+}
+
+// callback for server window close (X button) — broadcast SHUTDOWN before quitting
+static void onWindowDestroy(GtkWidget * /*widget*/, gpointer /*data*/)
+{
+    ServerShutdown();
+}
+
+// callback for win equity toggle button
+static void onEquityClicked(GtkWidget *widget, gpointer data)
+{
+    ServerToggleEquity();
+    gtk_button_set_label(GTK_BUTTON(widget),
+                         ServerEquityEnabled() ? "Win Equity: ON" : "Win Equity: OFF");
 }
 
 // callback for kick button click
@@ -107,7 +123,7 @@ void guiServerInit(int argc, char **argv, ServerUI *ui) {
     gtk_window_set_title(GTK_WINDOW(ui->window), "Anteater Poker — Server Control Room");
     gtk_window_set_default_size(GTK_WINDOW(ui->window), 950, 680);
     gtk_container_set_border_width(GTK_CONTAINER(ui->window), 20);
-    g_signal_connect(ui->window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
+    g_signal_connect(ui->window, "destroy", G_CALLBACK(onWindowDestroy), NULL);
 
     // root vertical box holds everything
     GtkWidget *rootBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
@@ -209,6 +225,13 @@ void guiServerInit(int argc, char **argv, ServerUI *ui) {
         gtk_widget_get_style_context(ui->shutdownBtn), "btn-shutdown");
     g_signal_connect(ui->shutdownBtn, "clicked", G_CALLBACK(onShutdownClicked), NULL);
     gtk_box_pack_end(GTK_BOX(btnBox), ui->shutdownBtn, FALSE, FALSE, 0);
+
+    // win equity toggle button
+    ui->equityBtn = gtk_button_new_with_label("Win Equity: OFF");
+    gtk_style_context_add_class(
+        gtk_widget_get_style_context(ui->equityBtn), "btn-start");
+    g_signal_connect(ui->equityBtn, "clicked", G_CALLBACK(onEquityClicked), NULL);
+    gtk_box_pack_start(GTK_BOX(btnBox), ui->equityBtn, FALSE, FALSE, 0);
 
     // showing all widgets
     gtk_widget_show_all(ui->window);

@@ -28,4 +28,7 @@ typedef struct
 //callAmount: points needed to stay in the hand (0 = free check)
 BotAction BotDecide(BotProfile profile, const GameState *gs, int seat, int callAmount);
 
+//Monte Carlo win-rate estimate for seat over nTrials random run-outs (0.0–1.0)
+double monteCarloWinRate(const GameState *gs, int seat, int nTrials);
+
 #endif // BOT_H

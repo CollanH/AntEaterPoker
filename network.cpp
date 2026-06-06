@@ -597,29 +597,28 @@ void Server::disconnect_client(const int clientfd) {
 }
 
 
-// game state to json payload
-std::string Server::serialize_game_state() const {
+// Shared helper: serializes game state, showing hole cards only for viewer_seat.
+// Pass viewer_seat = -1 to include all cards (used for server-side display).
+static std::string serialize_state_impl(const GameState& gs, int viewer_seat)
+{
     std::ostringstream json;
 
     json << "{";
-    json << "\"pot\":" << game_state_.pot << ",";
-    json << "\"phase\":\"" << phase_to_string(game_state_.phase) << "\",";
-    json << "\"gameMode\":\"" << game_mode_to_string(game_state_.game_mode) << "\",";
-    json << "\"numPlayers\":" << game_state_.num_players << ",";
-    json << "\"currentSeat\":" << game_state_.current_seat << ",";
-    json << "\"dealerSeat\":" << game_state_.dealer_seat << ",";
-    json << "\"smallBlindSeat\":" << game_state_.small_blind_seat << ",";
-    json << "\"bigBlindSeat\":" << game_state_.big_blind_seat << ",";
+    json << "\"pot\":" << gs.pot << ",";
+    json << "\"phase\":\"" << phase_to_string(gs.phase) << "\",";
+    json << "\"gameMode\":\"" << game_mode_to_string(gs.game_mode) << "\",";
+    json << "\"numPlayers\":" << gs.num_players << ",";
+    json << "\"currentSeat\":" << gs.current_seat << ",";
+    json << "\"dealerSeat\":" << gs.dealer_seat << ",";
+    json << "\"smallBlindSeat\":" << gs.small_blind_seat << ",";
+    json << "\"bigBlindSeat\":" << gs.big_blind_seat << ",";
     json << "\"community\":[";
 
     for (int i = 0; i < 5; ++i) {
-        if (i > 0) {
-            json << ",";
-        }
-
+        if (i > 0) json << ",";
         json << "{";
-        json << "\"rank\":" << game_state_.community[i].rank << ",";
-        json << "\"suit\":\"" << suit_to_string(game_state_.community[i].suit) << "\"";
+        json << "\"rank\":" << gs.community[i].rank << ",";
+        json << "\"suit\":\"" << suit_to_string(gs.community[i].suit) << "\"";
         json << "}";
     }
 
@@ -628,15 +627,14 @@ std::string Server::serialize_game_state() const {
 
     bool first_player = true;
     for (int i = 0; i < MAX_PLAYERS; ++i) {
-        const Player& player = game_state_.players[i];
+        const Player& player = gs.players[i];
         if (!player.connected) continue;
-        if (!first_player) {
-            json << ",";
-        }
+        if (!first_player) json << ",";
         first_player = false;
 
         const size_t name_len = bounded_strlen(player.name, kMaxNameLen);
         const std::string player_name(player.name, name_len);
+        const bool show_cards = (viewer_seat < 0 || i == viewer_seat);
 
         json << "{";
         json << "\"seat\":" << player.seat << ",";
@@ -644,10 +642,12 @@ std::string Server::serialize_game_state() const {
         json << "\"points\":" << player.points << ",";
         json << "\"connected\":" << player.connected << ",";
         json << "\"folded\":" << player.folded << ",";
-        json << "\"handSize\":" << player.hand_size;
-        for (int j = 0; j < player.hand_size && j < 7; ++j) {
-            json << ",\"h" << j << "r\":" << player.hand[j].rank;
-            json << ",\"h" << j << "s\":\"" << suit_to_string(player.hand[j].suit) << "\"";
+        json << "\"handSize\":" << (show_cards ? player.hand_size : 0);
+        if (show_cards) {
+            for (int j = 0; j < player.hand_size && j < 7; ++j) {
+                json << ",\"h" << j << "r\":" << player.hand[j].rank;
+                json << ",\"h" << j << "s\":\"" << suit_to_string(player.hand[j].suit) << "\"";
+            }
         }
         json << "}";
     }
@@ -656,4 +656,42 @@ std::string Server::serialize_game_state() const {
     json << "}";
 
     return json.str();
+}
+
+// game state to json payload (all cards visible — for server GUI / legacy use)
+std::string Server::serialize_game_state() const {
+    return serialize_state_impl(game_state_, -1);
+}
+
+// game state json with opponent cards hidden
+std::string Server::serialize_game_state_for(int viewer_seat) const {
+    return serialize_state_impl(game_state_, viewer_seat);
+}
+
+// broadcast personalized state — each client sees only their own hole cards
+bool Server::broadcast_game_state_personalized(const int* seat_fds, int max_seats)
+{
+    std::vector<int> disconnected_fds;
+    bool sent_any = false;
+
+    for (const ClientConnection& client : clients_) {
+        if (client.sockfd < 0) continue;
+
+        int viewer_seat = -1;
+        for (int s = 0; s < max_seats; s++) {
+            if (seat_fds[s] == client.sockfd) { viewer_seat = s; break; }
+        }
+
+        const std::string msg = "STATE " + serialize_game_state_for(viewer_seat) + "\n";
+        if (!send_all(client.sockfd, msg)) {
+            disconnected_fds.push_back(client.sockfd);
+            continue;
+        }
+        sent_any = true;
+    }
+
+    for (const int fd : disconnected_fds)
+        disconnect_client(fd);
+
+    return sent_any;
 }

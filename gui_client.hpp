@@ -83,6 +83,8 @@ struct GameUI{
     int secondsRemaining = 0;
     int mySeat = 0;
     int addPointsCount = 0;
+    int equityPct = -1;          // -1 = not available; 0-100 = win % from server
+    std::string lastHandText;    // bare "Hand: 9C 6C" — used to refresh label when equity arrives
 
     std::function<void(const std::string&, int)> onAction; 
 };

@@ -90,6 +90,10 @@ public:
     // to refresh their view of the table.
     bool broadcast_game_state();
 
+    // Like broadcast_game_state() but hides each client's opponents' hole cards.
+    // seat_fds[s] is the fd of the human at seat s (-1 if none); max_seats is MAX_PLAYERS.
+    bool broadcast_game_state_personalized(const int* seat_fds, int max_seats);
+
     // Drain all queued network events since the last call. Game logic should
     // consume these and translate them into join, action, or session updates.
     std::vector<ServerEvent> drain_events();
@@ -124,6 +128,7 @@ private:
     bool handle_command(ClientConnection& client, const std::string& line);
     void record_event(int clientfd, const std::string& type, const std::string& payload);
     std::string serialize_game_state() const;
+    std::string serialize_game_state_for(int viewer_seat) const;
 };
 
 
