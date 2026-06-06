@@ -247,6 +247,31 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         if (ui && !namePtrs.empty())
             guiShowSplitWin(ui, namePtrs.data(), (int)namePtrs.size(), share, hand.c_str());
     }
+    else if (msg.rfind("EQUITY:", 0) == 0) {
+        // EQUITY:<pct0>:<pct1>:...:<pct6>  (-1 = not in hand)
+        GameUI *ui = guiGetGameUI();
+        if (ui && mySeat >= 0 && mySeat < MAX_PLAYERS) {
+            std::string rest = msg.substr(7);
+            int seat = 0;
+            while (!rest.empty() && seat < MAX_PLAYERS) {
+                size_t sep = rest.find(':');
+                int val = 0;
+                try { val = std::stoi(rest.substr(0, sep)); } catch (...) {}
+                if (seat == mySeat) { ui->equityPct = val; }
+                rest = (sep != std::string::npos) ? rest.substr(sep + 1) : "";
+                seat++;
+            }
+            // immediately refresh the hand label — don't wait for the next STATE
+            if (ui->handLabel && !ui->lastHandText.empty()) {
+                std::string labelText = ui->lastHandText;
+                if (ui->equityPct >= 0)
+                    labelText += "  |  Win: " + std::to_string(ui->equityPct) + "%";
+                gtk_label_set_text(GTK_LABEL(ui->handLabel), labelText.c_str());
+                gtk_widget_show(ui->handLabel);
+            }
+        }
+        return;
+    }
     else if (msg.rfind("GAMEWIN:", 0) == 0) {
         // GAMEWIN:<name>:<points> — last player standing wins the whole game
         std::string rest  = msg.substr(8);

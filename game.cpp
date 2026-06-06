@@ -344,6 +344,34 @@ HandScore BestHand(Card *cards, int n, GameMode mode)
     return best;
 }
 
+HandScore BestFiveCards(Card *cards, int n, GameMode mode, Card out[5])
+{
+    HandScore best = {};
+    HandScore s;
+    Card five[5];
+    bool first;
+    int a, b, c, d, e;
+
+    first = true;
+    for (a = 0;   a < n - 4; a++)
+    for (b = a+1; b < n - 3; b++)
+    for (c = b+1; c < n - 2; c++)
+    for (d = c+1; d < n - 1; d++)
+    for (e = d+1; e < n;     e++)
+    {
+        five[0] = cards[a]; five[1] = cards[b]; five[2] = cards[c];
+        five[3] = cards[d]; five[4] = cards[e];
+        s = EvalFive(five, mode);
+        if (first || s > best)
+        {
+            best = s;
+            memcpy(out, five, 5 * sizeof(Card));
+            first = false;
+        }
+    }
+    return best;
+}
+
 
 int DetermineWinner(GameState *gs, int winners[MAX_PLAYERS], int *winnerCount)
 {
