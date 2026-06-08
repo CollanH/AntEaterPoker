@@ -50,6 +50,12 @@ Usage:
 
   Team 17 assigned port range: 10170-10179
 
+Card Notation (winner overlay):
+  Standard suits are shown as S / H / D / C.
+  The Anteater suit is shown as ★ (e.g. "7★" = 7 of Anteater suit).
+  Joker cards appear as ★1 and ★2.
+  If the ★ symbol does not render correctly on your system, it may display as *.
+
 Known Limitations:
   - Server and clients must be reachable on the same UCI EECS network
   - Each server instance handles one game session; a second game requires a different port

@@ -428,6 +428,8 @@ static void onModeSelected(GtkWidget * /*btn*/, gpointer data) {
     }
 
     gSetupUI = guiBuildSetup(mode);
+    if (g_hasLastState)
+        guiSetPvaiEnabled(g_lastGameState.num_players <= 1);
     guiGameType(gSetupUI);
 }
 
@@ -516,6 +518,16 @@ void guiClearModeLock(void)
     gtk_widget_set_sensitive(gModeUI->sevenstudBtn,   TRUE);
 }
 
+void guiSetPvaiEnabled(bool enabled)
+{
+    if (!gSetupUI || !gSetupUI->pvaiBtn) return;
+    gtk_widget_set_sensitive(gSetupUI->pvaiBtn, enabled ? TRUE : FALSE);
+    if (gSetupUI->pvaiNote) {
+        if (enabled) gtk_widget_hide(gSetupUI->pvaiNote);
+        else         gtk_widget_show(gSetupUI->pvaiNote);
+    }
+}
+
 ///////////////////pvp and pvAI screen ////////////////
 static void onpvpClicked(GtkWidget * /*btn*/, gpointer /*data*/) {
     if (clientIsConnected(gClient))
@@ -567,6 +579,12 @@ SetupUI *guiBuildSetup(GameMode mode) {
     g_signal_connect(ui->pvaiBtn, "clicked", G_CALLBACK(onpvaiClicked), ui);
     gtk_box_pack_start(GTK_BOX(box), ui->pvpBtn,  FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), ui->pvaiBtn, FALSE, FALSE, 0);
+
+    ui->pvaiNote = gtk_label_new("PvAI unavailable: another player is connected.");
+    gtk_widget_set_name(ui->pvaiNote, "label-username");
+    gtk_widget_set_halign(ui->pvaiNote, GTK_ALIGN_CENTER);
+    gtk_widget_hide(ui->pvaiNote);
+    gtk_box_pack_start(GTK_BOX(box), ui->pvaiNote, FALSE, FALSE, 0);
 
     // bot count sub-panel — hidden until "Player vs AI" is clicked
     ui->botCountBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
@@ -1061,7 +1079,7 @@ GameUI *guiBuildGame(Client *client) {
     //winner pops until showdown 
     ui->winnerOverlay = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10); 
     gtk_widget_set_name(ui->winnerOverlay, "winner-overlay"); 
-    gtk_widget_set_halign(ui->winnerOverlay, GTK_ALIGN_CENTER); 
+    gtk_widget_set_halign(ui->winnerOverlay, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(ui->winnerOverlay, GTK_ALIGN_CENTER); 
     ui->winnerLabel = gtk_label_new("Winner!"); 
     gtk_widget_set_name(ui->winnerLabel, "winner-label"); 

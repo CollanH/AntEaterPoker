@@ -29,6 +29,7 @@ struct SetupUI {
     GtkWidget *window = nullptr;
     GtkWidget *pvpBtn = nullptr;
     GtkWidget *pvaiBtn = nullptr;
+    GtkWidget *pvaiNote = nullptr;
     GtkWidget *botCountBox = nullptr;
     GtkWidget *botCountSpin = nullptr;
     GtkWidget *goBotBtn = nullptr;
@@ -106,6 +107,7 @@ void guiShowError(LoginUI *ui, const char *message);
 void guiModeSelect(GameModeUI *ui);
 void guiSetModeLock(const char *modeStr);
 void guiClearModeLock(void);
+void guiSetPvaiEnabled(bool enabled);
 void guiGameType (SetupUI *ui); 
 void guiWaitRoom(WaitingRoomUI *ui);
 void guiUpdateWaitRoom(const GameState *gs);

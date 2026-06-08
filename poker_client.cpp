@@ -337,6 +337,13 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         GameState gs{};
         parseGameState(msg, gs);
 
+        // grey out PvAI when 2+ humans are seated; re-enable when back to 1
+        // num_players is a seat span, not a count — count connected seats directly
+        int connectedCount = 0;
+        for (int i = 0; i < MAX_PLAYERS; i++)
+            if (gs.players[i].connected) connectedCount++;
+        guiSetPvaiEnabled(connectedCount <= 1);
+
         // update waiting room seat labels if we haven't started the game yet
         guiUpdateWaitRoom(&gs);
 

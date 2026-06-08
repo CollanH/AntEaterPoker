@@ -179,6 +179,8 @@ void guiServerInit(int argc, char **argv, ServerUI *ui) {
         ui->seatLabels[i] = gtk_label_new("— empty —");
         gtk_style_context_add_class(
             gtk_widget_get_style_context(ui->seatLabels[i]), "seat-empty");
+        gtk_label_set_ellipsize(GTK_LABEL(ui->seatLabels[i]), PANGO_ELLIPSIZE_END);
+        gtk_label_set_max_width_chars(GTK_LABEL(ui->seatLabels[i]), 16);
         gtk_box_pack_start(GTK_BOX(seatBox), ui->seatLabels[i], FALSE, FALSE, 0);
 
         // player points label
