@@ -1,7 +1,7 @@
-Anteater Poker - Beta Release 2.0
+Anteater Poker - Version 1.0
 Collan's Angels, EECS 22L, UC Irvine
 June 2026
-Version 2.0
+Version 1.0
 
 Authors: Collan Harrington, Claire Nguyen, Jordan Le, Tara Pai, Yanilette Montano, Aurea Jolly
 
@@ -10,9 +10,36 @@ Omaha, Seven-Card Stud, and the custom Anteater Mode variant.
 
 Features:
   - Up to 7 players over TCP
-  - Four game modes including custom Anteater Mode with Joker cards
-  - GTK3 graphical interface for both server and client
-  - Server control room with seat management and live player updates
+  - Four game modes: Texas Hold'em, Omaha, Seven-Card Stud, Anteater Mode
+  - GTK3 graphical interface with custom card images for both server and client
+  - Login screen with username and email entry
+  - Turn countdown timer shown during gameplay
+  - Raise UI with accumulating pending raise, adjustable bet amounts
+    (5/10/25/50/100/500), All-In button, Clear button, and chip cap enforcement
+  - Last action overlay showing each player's most recent move (fold/call/raise/check)
+  - Winner overlay with hand rank name and best 5 cards revealed at showdown
+  - All cards revealed to all clients during showdown phase
+  - Final standings scoreboard sorted by chip count shown at end of game
+  - Split pot support with correct floor-division remainder distribution
+  - Four selectable computer player difficulty levels:
+      Zotty (random), Anita (strategic), Aldrich (Monte Carlo expert), Antsy (all-in gambler)
+  - Bot difficulty selection UI shown in pre-game lobby
+  - Win equity percentage display toggle (server operator feature)
+  - Anteater Mode: 67-card deck with two Joker wildcards and special
+    Anteater-suit hand rankings (Anteater Flush, Anteater Royal Flush, Hand 67)
+  - Seven-Card Stud: face-up/face-down card visibility enforced per opponent,
+    card count badge per player, community box hidden
+  - Omaha: exactly 2 hole + 3 community card rule enforced in evaluation and display
+  - Server locks game mode selection once a round is active; mode changes are
+    rejected and clients display a lock banner
+  - Server blocks PvAI mode when multiple human players are connected,
+    showing an error dialog to the operator
+  - Server control room with per-seat kick buttons, Start/End game controls,
+    game mode selector, and live seat/chip/phase updates
+  - Player kick: disconnects client, clears seat, advances turn if needed
+  - Automatic bot fill when not enough humans are present at round start
+  - Late join/leave support between hands without crashing the server
+  - Server-side PvP waiting room countdown broadcast to all clients
 
 Usage:
   Start server:  bin/poker_server 10170
@@ -22,6 +49,13 @@ Usage:
   will automatically fill empty seats with bots so the game can always start.
 
   Team 17 assigned port range: 10170-10179
+
+Known Limitations:
+  - Server and clients must be reachable on the same UCI EECS network
+  - Each server instance handles one game session; a second game requires a different port
+  - Requires a Linux host with GTK3 and an X11 display (SSH clients need -X forwarding;
+    macOS users need XQuartz)
+  - No persistent account system; chip counts reset when the server restarts
 
 To build from source, type "make".
 To run communication and game logic tests, type "make test".

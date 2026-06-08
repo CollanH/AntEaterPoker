@@ -33,7 +33,7 @@ test-text:
 
 test-gui:
 	@echo "GUI smoke test: launching server for 2 seconds"
-	timeout 2 ./$(BINDIR)/poker_server || true
+	./$(BINDIR)/poker_server &  SERVER_PID=$$!; sleep 2; kill $$SERVER_PID 2>/dev/null || true
 
 clean:
 	rm -f $(BINDIR)/poker_server $(BINDIR)/poker_client $(BINDIR)/test_game $(BINDIR)/test_bot $(BINDIR)/poker_comm $(BINDIR)/poker_textui
@@ -44,11 +44,12 @@ tar:
 	cp README COPYRIGHT INSTALL $(PKGDIR)/
 	cp *.cpp *.hpp *.h $(PKGDIR)/src/
 	cp Makefile $(PKGDIR)/src/
+	cp -r pokerCards $(PKGDIR)/
 	cp doc/Poker_UserManual.pdf doc/Poker_SoftwareSpec.pdf $(PKGDIR)/doc/
 	printf 'SRCDIR = src\ninclude src/Makefile\n' > $(PKGDIR)/Makefile
-	tar czf ../Poker_Beta_src.tar.gz -C $(HOME)/tmp_poker_build poker/
+	tar czf ../Poker_V1.0_src.tar.gz -C $(HOME)/tmp_poker_build poker/
 	rm -rf $(HOME)/tmp_poker_build
-	@echo "Created: ../Poker_Beta_src.tar.gz"
+	@echo "Created: ../Poker_V1.0_src.tar.gz"
 	@echo "Unpacks into: poker/"
 
 tar-bin:
@@ -57,8 +58,9 @@ tar-bin:
 	cp README COPYRIGHT INSTALL $(PKGDIR)/
 	cp $(BINDIR)/poker_server $(PKGDIR)/bin/poker_server
 	cp $(BINDIR)/poker_client $(PKGDIR)/bin/poker_client
+	cp -r pokerCards $(PKGDIR)/
 	cp doc/Poker_UserManual.pdf $(PKGDIR)/doc/
-	tar czf ../Poker_Beta.tar.gz -C $(HOME)/tmp_poker_build poker/
+	tar czf ../Poker_V1.0.tar.gz -C $(HOME)/tmp_poker_build poker/
 	rm -rf $(HOME)/tmp_poker_build
-	@echo "Created: ../Poker_Beta.tar.gz"
+	@echo "Created: ../Poker_V1.0.tar.gz"
 	@echo "Unpacks into: poker/"

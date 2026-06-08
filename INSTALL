@@ -1,11 +1,11 @@
-INSTALL - Anteater Poker Beta
+INSTALL - Anteater Poker V1.0
 
-=== User Package (Poker_Beta.tar.gz) ===
+=== User Package (Poker_V1.0.tar.gz) ===
 
 No installation required. A pre-compiled Linux binary is included.
 
 1. Unpack:
-     gtar xvzf Poker_Beta.tar.gz
+     gtar xvzf Poker_V1.0.tar.gz
 
 2. Run server (e.g. on crystalcove):
      cd poker
@@ -19,7 +19,7 @@ Note: If running over SSH, X11 forwarding is required to display the GUI:
   On macOS clients, XQuartz must be installed: https://www.xquartz.org
 
 
-=== Source Package (Poker_Beta_src.tar.gz) ===
+=== Source Package (Poker_V1.0_src.tar.gz) ===
 
 Requirements:
   Linux (tested on UCI EECS servers: Bondi, Laguna, Crystalcove, Zuma, Balboa, Doheny)
@@ -29,7 +29,7 @@ Requirements:
   X11 display
 
 1. Unpack:
-     gtar xvzf Poker_Beta_src.tar.gz
+     gtar xvzf Poker_V1.0_src.tar.gz
 
 2. Build:
      cd poker
