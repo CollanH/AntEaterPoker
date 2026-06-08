@@ -646,11 +646,19 @@ static std::string serialize_state_impl(const GameState& gs, int viewer_seat)
         // rank/suit fields are omitted for opponents so their values stay hidden
         json << "\"handSize\":" << player.hand_size;
         if (show_cards) {
-            for (int j = 0; j < player.hand_size && j < 7; ++j) {
-                json << ",\"h" << j << "r\":" << player.hand[j].rank;
-                json << ",\"h" << j << "s\":\"" << suit_to_string(player.hand[j].suit) << "\"";
-            }
+        // send all cards for own seat, server view, or showdown
+        for (int j = 0; j < player.hand_size && j < 7; ++j) {
+            json << ",\"h" << j << "r\":" << player.hand[j].rank;
+            json << ",\"h" << j << "s\":\"" << suit_to_string(player.hand[j].suit) << "\"";
         }
+    } else if (gs.game_mode == SEVENSTUD) {
+        // for SEVENSTUD opponents, send face-up street cards (indices 2-5) only
+        // indices 0, 1, 6 are hole cards and stay hidden
+        for (int j = 2; j < player.hand_size && j < 6; ++j) {
+            json << ",\"h" << j << "r\":" << player.hand[j].rank;
+            json << ",\"h" << j << "s\":\"" << suit_to_string(player.hand[j].suit) << "\"";
+        }
+    }
         json << "}";
     }
 

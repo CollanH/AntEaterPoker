@@ -25,6 +25,7 @@ static const char *STYLES =
     " padding: 4px; font-size: 13px; font-weight: bold; color: #000000; }"
 
     ".card-face.red { color: #CC0000;}"
+    ".card-small { min-width: 36px; min-height: 50px; }"
 
     //buttons
     ".action-btn { font-size: 14px; font-weight: bold; padding: 8px 20px;"
@@ -257,9 +258,13 @@ static std::string cardImagePath(int rank, int suit) {
 static GtkWidget *makeCard(int rank, int suit, bool faceDown, bool small = false) {
     GtkWidget *frame = gtk_frame_new(nullptr); 
     // use smaller size when small=true for SEVENSTUD
-    gtk_widget_set_size_request(frame, small ? 40 : 72, small ? 56 : 100);
+    gtk_widget_set_size_request(frame, small ? 36 : 72, small ? 50 : 100);
     GtkStyleContext *ctx = gtk_widget_get_style_context(frame);
     
+    //add small class
+    if(small){
+        gtk_style_context_add_class(ctx, "card-small");
+    }
     if (faceDown) {
         gtk_style_context_add_class(ctx, "card-back");
         return frame; 
@@ -269,7 +274,9 @@ static GtkWidget *makeCard(int rank, int suit, bool faceDown, bool small = false
     std::string path = cardImagePath(rank,suit); 
     if(g_file_test(path.c_str(), G_FILE_TEST_EXISTS)) {
         //scaling image to fit card size
-        GdkPixbuf *pix = gdk_pixbuf_new_from_file_at_scale(path.c_str(), 68, 96, TRUE, nullptr); 
+        GdkPixbuf *pix = gdk_pixbuf_new_from_file_at_scale(
+        path.c_str(), small ? 32 : 68, small ? 46 : 96, TRUE, nullptr);
+
         if(pix) {
             GtkWidget *img = gtk_image_new_from_pixbuf(pix); 
             g_object_unref(pix); 
