@@ -71,6 +71,18 @@ static std::string fiveCardsStr(Card cards[5])
     return s;
 }
 
+static const char *pendingModeStr(void)
+{
+    switch (g_pendingMode)
+    {
+        case TEXASHOLDEM:   return "TEXASHOLDEM";
+        case ANTEATER_MODE: return "ANTEATER_MODE";
+        case OMAHA:         return "OMAHA";
+        case SEVENSTUD:     return "SEVENSTUD";
+        default:            return "TEXASHOLDEM";
+    }
+}
+
 /* -------- Forward Declarations -------- */
 static void broadcastEquityIfEnabled(void);
 static void serverNotifyTurn(void);
@@ -799,10 +811,12 @@ void ServerEndGame(void)
         gtk_widget_set_sensitive(g_ui->endBtn,   FALSE);
     }
 
-    // notify all clients the game is over
+    // notify all clients the game is over and unlock mode selection
     fds = server.client_fds();
-    for (int i = 0; i < (int)fds.size(); i++)
+    for (int i = 0; i < (int)fds.size(); i++) {
         server.send_line_to(fds[i], "END");
+        server.send_line_to(fds[i], "MODEUNLOCK");
+    }
 
     // clear all player hands; fully evict bots so the next pvai can start fresh
     for (s = 0; s < MAX_PLAYERS; s++)
@@ -1348,6 +1362,11 @@ static gboolean pollTick(gpointer data)
                 {
                     g_pvpWaitSecs  = 60;
                     g_pvpWaitTicks = 10;
+                    // tell all clients which mode is now locked in
+                    std::string lockMsg = std::string("MODELOCK:") + pendingModeStr();
+                    std::vector<int> fds = server.client_fds();
+                    for (int f = 0; f < (int)fds.size(); f++)
+                        server.send_line_to(fds[f], lockMsg);
                 }
                 changed = true;
             }
@@ -1387,6 +1406,13 @@ static gboolean pollTick(gpointer data)
                         g_gameState.num_players++;
                         seatIdx++;
                     }
+                }
+                // tell all clients which mode is now locked in before game starts
+                {
+                    std::string lockMsg = std::string("MODELOCK:") + pendingModeStr();
+                    std::vector<int> fds = server.client_fds();
+                    for (int f = 0; f < (int)fds.size(); f++)
+                        server.send_line_to(fds[f], lockMsg);
                 }
                 ServerStartGame();
                 changed = false;

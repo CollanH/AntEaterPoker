@@ -17,12 +17,12 @@ struct LoginUI {
 };
 
 struct GameModeUI {
-    GtkWidget *window = nullptr; 
-    GtkWidget *texasholdemBtn = nullptr;  
-    GtkWidget *anteaterBtn = nullptr; 
-    GtkWidget *omahaBtn = nullptr; 
-    GtkWidget *sevenstudBtn = nullptr; 
-
+    GtkWidget *window = nullptr;
+    GtkWidget *texasholdemBtn = nullptr;
+    GtkWidget *anteaterBtn = nullptr;
+    GtkWidget *omahaBtn = nullptr;
+    GtkWidget *sevenstudBtn = nullptr;
+    GtkWidget *statusLabel = nullptr;
 };
 
 struct SetupUI {
@@ -98,7 +98,9 @@ void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon, const char *h
 void guiShowSplitWin(GameUI *ui, const char **names, int count, int share, const char *handName);
 void guiShowGameWin(GameUI *ui, const char *winnerName);
 void guiShowError(LoginUI *ui, const char *message); 
-void guiModeSelect(GameModeUI *ui); 
+void guiModeSelect(GameModeUI *ui);
+void guiSetModeLock(const char *modeStr);
+void guiClearModeLock(void);
 void guiGameType (SetupUI *ui); 
 void guiWaitRoom(WaitingRoomUI *ui);
 void guiUpdateWaitRoom(const GameState *gs);
