@@ -37,6 +37,14 @@ static const char *STYLES =
     ".check-btn:hover  { background-color: #239b56; }"
     ".raise-btn  { background-color: #7d6608; }"
     ".raise-btn:hover  { background-color: #a08010; }"
+    ".send-raise-btn { background-color: #196f3d; color: #ffffff; }"
+    ".send-raise-btn:hover { background-color: #239b56; }"
+    ".all-in-btn { background-color: #8B0000; color: #ffffff; }"
+    ".all-in-btn:hover { background-color: #b22222; }"
+    ".clear-raise-btn { background-color: #555555; color: #ffffff; }"
+    ".clear-raise-btn:hover { background-color: #777777; }"
+    "#pending-raise-label { font-size: 13px; font-weight: bold; color: #f0c040;"
+    "  padding: 0 6px; }"
     ".add-pts-btn { background-color: #4a235a; }"
     ".add-pts-btn:hover { background-color: #6c3483; }"
     ".action-btn:disabled { opacity: 0.35; }"
@@ -46,6 +54,11 @@ static const char *STYLES =
     "  font-size: 14px; font-weight: normal; padding: 10px 24px;"
     "  border-radius: 4px; border: none; min-width: 180px; }"
     ".mode-btn:hover { background-color: #8BCB00; }"
+    ".mode-btn:disabled { background-color: #3a3a3a; color: #666666;"
+    "  opacity: 0.55; }"
+    "#mode-lock-banner { background-color: #b8860b; color: #000000;"
+    "  font-size: 13px; font-weight: bold; padding: 6px 16px;"
+    "  border-radius: 4px; }"
 
     //labels: seat, pot, phase, turn timer, winner, waiting room status 
     ".seat-label { background-color: #76B900; color: #000000;"
@@ -101,6 +114,7 @@ static const char *STYLES =
     "  border: 1px solid #CCBFA0; padding: 12px; min-width: 260px; }"
     ".bot-card-title { font-size: 13px; font-weight: bold; color: #000000; }"
     ".bot-card-desc { font-size: 11px; color: #555555; }"
+    ".bot-card-diff { font-size: 11px; font-style: italic; color: #8B6914; margin-top: 4px; }"
     ".bot-card-body { background-color: #EDE9DF; border-radius: 8px;"
     "  border: 1px solid #CCBFA0; padding: 10px; margin-top: 6px; }"
 
@@ -126,6 +140,10 @@ static WaitingRoomUI *gWaitUI   = nullptr;
 static GameUI        *gGameUI   = nullptr;
 static Client        *gClient   = nullptr;
 
+static std::string g_lockedMode; // empty = no lock; set to mode string when a waiting room is active
+static GameState   g_lastGameState{};
+static bool        g_hasLastState = false;
+
 static const char *BOT_NAMES[4] = { "ZOTTY", "ANITA", "ALDRICH", "ANTSY" };
 static const char *BOT_DISPLAY[4] = {
     "Zotty - The Chaos",
@@ -138,6 +156,12 @@ static const char *BOT_DESC[4] = {
     "plays solid standard poker, folds weak\nhands, calls pairs, raises strong hands",
     "plays aggressively, calculates hand\nstrength carefully, and bluffs strategically",
     "goes all in every round regardless\nof hand strength"
+};
+static const char *BOT_DIFF[4] = {
+    "Difficulty: Easy",
+    "Difficulty: Medium",
+    "Difficulty: Hard",
+    "Difficulty: Nightmare"
 };
 
 //helpers
@@ -379,20 +403,25 @@ void guiShowError(LoginUI *ui, const char *message) {
 
 ///////////game mode select screen////////////
 static void onModeSelected(GtkWidget * /*btn*/, gpointer data) {
-    auto mode = static_cast<GameMode>(reinterpret_cast<gintptr>(data)); 
+    auto mode = static_cast<GameMode>(reinterpret_cast<gintptr>(data));
 
-    //notifying server of event 
-    if (clientIsConnected(gClient)) {
-        static const char *modeNames[] = {
-            "TEXASHOLDEM", "ANTEATER_MODE", "OMAHA", "SEVENSTUD" }; 
-    
-        gClient->send_line(std::string("EVENT mode:") + modeNames[mode]); 
-    
-        }
+    static const char *modeNames[] = {
+        "TEXASHOLDEM", "ANTEATER_MODE", "OMAHA", "SEVENSTUD" };
 
-    gSetupUI = guiBuildSetup(mode); 
-    guiGameType(gSetupUI); 
-    
+    if (clientIsConnected(gClient))
+        gClient->send_line(std::string("EVENT mode:") + modeNames[mode]);
+
+    // if a waiting room is already active for this mode, skip setup and join it directly
+    if (!g_lockedMode.empty() && g_lockedMode == modeNames[mode]) {
+        if (clientIsConnected(gClient))
+            gClient->send_line("EVENT pvp");
+        gWaitUI = guiBuildWaitRoom();
+        guiWaitRoom(gWaitUI);
+        return;
+    }
+
+    gSetupUI = guiBuildSetup(mode);
+    guiGameType(gSetupUI);
 }
 
 GameModeUI *guiBuildModeSelect() {
@@ -410,6 +439,11 @@ GameModeUI *guiBuildModeSelect() {
     GtkWidget *title = gtk_label_new("Select Game Mode");
     gtk_widget_set_name(title, "screen-title");
     gtk_box_pack_start(GTK_BOX(box), title, FALSE, FALSE, 0);
+
+    ui->statusLabel = gtk_label_new("");
+    gtk_widget_set_name(ui->statusLabel, "mode-lock-banner");
+    gtk_widget_set_no_show_all(ui->statusLabel, TRUE);
+    gtk_box_pack_start(GTK_BOX(box), ui->statusLabel, FALSE, FALSE, 0);
 
     struct { const char *label; GameMode mode; GtkWidget **btn; } modes[] = {
         { " Texas Hold'em",   TEXASHOLDEM,   &ui->texasholdemBtn },
@@ -435,7 +469,44 @@ GameModeUI *guiBuildModeSelect() {
 }
 
 void guiModeSelect(GameModeUI */*ui*/) {
-    switchTo("mode_select"); 
+    switchTo("mode_select");
+}
+
+void guiSetModeLock(const char *modeStr)
+{
+    g_lockedMode = modeStr;
+    if (!gModeUI) return;
+
+    std::string m(modeStr);
+    const char *display = modeStr;
+    if      (m == "TEXASHOLDEM")   display = "Texas Hold'em";
+    else if (m == "ANTEATER_MODE") display = "Anteater Poker";
+    else if (m == "OMAHA")         display = "Omaha";
+    else if (m == "SEVENSTUD")     display = "Seven-Card Stud";
+
+    char banner[128];
+    snprintf(banner, sizeof(banner), "%s Waiting Room Active", display);
+    gtk_label_set_text(GTK_LABEL(gModeUI->statusLabel), banner);
+    gtk_widget_show(gModeUI->statusLabel);
+
+    // keep the active mode clickable (joins waiting room); disable all others
+    gtk_widget_set_sensitive(gModeUI->texasholdemBtn, m == "TEXASHOLDEM"   ? TRUE : FALSE);
+    gtk_widget_set_sensitive(gModeUI->anteaterBtn,    m == "ANTEATER_MODE" ? TRUE : FALSE);
+    gtk_widget_set_sensitive(gModeUI->omahaBtn,       m == "OMAHA"         ? TRUE : FALSE);
+    gtk_widget_set_sensitive(gModeUI->sevenstudBtn,   m == "SEVENSTUD"     ? TRUE : FALSE);
+}
+
+void guiClearModeLock(void)
+{
+    g_lockedMode.clear();
+    if (!gModeUI) return;
+    gtk_label_set_text(GTK_LABEL(gModeUI->statusLabel), "");
+    gtk_widget_hide(gModeUI->statusLabel);
+
+    gtk_widget_set_sensitive(gModeUI->texasholdemBtn, TRUE);
+    gtk_widget_set_sensitive(gModeUI->anteaterBtn,    TRUE);
+    gtk_widget_set_sensitive(gModeUI->omahaBtn,       TRUE);
+    gtk_widget_set_sensitive(gModeUI->sevenstudBtn,   TRUE);
 }
 
 ///////////////////pvp and pvAI screen ////////////////
@@ -631,6 +702,11 @@ BotSeatsUI *guiBuildBotSeats(int numBots, GameMode mode) {
         gtk_label_set_line_wrap(GTK_LABEL(descLbl), TRUE);
         gtk_box_pack_start(GTK_BOX(card), descLbl, FALSE, FALSE, 0);
 
+        GtkWidget *diffLbl = gtk_label_new(BOT_DIFF[b]);
+        gtk_style_context_add_class(gtk_widget_get_style_context(diffLbl), "bot-card-diff");
+        gtk_label_set_justify(GTK_LABEL(diffLbl), GTK_JUSTIFY_CENTER);
+        gtk_box_pack_start(GTK_BOX(card), diffLbl, FALSE, FALSE, 0);
+
         // body: seat checkboxes for seats 2..(numBots+1)
         GtkWidget *body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
         gtk_style_context_add_class(gtk_widget_get_style_context(body), "bot-card-body");
@@ -784,10 +860,13 @@ static gboolean onFeltDraw(GtkWidget *w, cairo_t *cr, gpointer /*data*/) {
 struct ActionCbData {GameUI *ui; std::string action;}; 
 
 static void disableActionBtn(GameUI *ui) {
-    gtk_widget_set_sensitive(ui->foldBtn, FALSE); 
-    gtk_widget_set_sensitive(ui->callBtn, FALSE); 
-    gtk_widget_set_sensitive(ui->checkBtn, FALSE); 
-    gtk_widget_set_sensitive(ui->raiseBtn, FALSE); 
+    gtk_widget_set_sensitive(ui->foldBtn,       FALSE);
+    gtk_widget_set_sensitive(ui->callBtn,       FALSE);
+    gtk_widget_set_sensitive(ui->checkBtn,      FALSE);
+    gtk_widget_set_sensitive(ui->raiseBtn,      FALSE);
+    gtk_widget_set_sensitive(ui->sendRaiseBtn,  FALSE);
+    gtk_widget_set_sensitive(ui->allInBtn,      FALSE);
+    gtk_widget_set_sensitive(ui->clearRaiseBtn, FALSE);
 }
 
 static void sendAction(GameUI *ui, const std::string &action, int amount = 0) {
@@ -819,13 +898,45 @@ static void onCheckClicked(GtkWidget * /*btn*/, gpointer data) {
     sendAction(static_cast<GameUI *>(data), "check"); 
 }
 
+// adds the selected combo amount to the pending raise total, capped at player's chip count
 static void onRaiseClicked(GtkWidget * /*btn*/, gpointer data) {
-    auto *ui = static_cast<GameUI *>(data); 
-    static const int raiseAmounts[] = {5, 10,25,50,100,500}; 
-    int idx = gtk_combo_box_get_active(GTK_COMBO_BOX(ui->raiseAmountCombo)); 
+    auto *ui = static_cast<GameUI *>(data);
+    if (!g_hasLastState) return;
+    int myPoints = g_lastGameState.players[ui->mySeat].points;
+    if (myPoints <= 0 || ui->pendingRaise >= myPoints) return;
+    static const int raiseAmounts[] = {5, 10, 25, 50, 100, 500};
+    int idx = gtk_combo_box_get_active(GTK_COMBO_BOX(ui->raiseAmountCombo));
+    int amount = (idx >= 0 && idx < 6) ? raiseAmounts[idx] : 5;
+    ui->pendingRaise += amount;
+    if (ui->pendingRaise > myPoints) ui->pendingRaise = myPoints;
+    char lbl[32];
+    std::snprintf(lbl, sizeof(lbl), "Total: %d pts", ui->pendingRaise);
+    gtk_label_set_text(GTK_LABEL(ui->pendingRaiseLabel), lbl);
+}
 
-    int amount = (idx >= 0 && idx < 6) ? raiseAmounts[idx] : 5; 
-    sendAction(ui, "raise", amount); 
+static void onSendRaiseClicked(GtkWidget * /*btn*/, gpointer data) {
+    auto *ui = static_cast<GameUI *>(data);
+    if (ui->pendingRaise <= 0) return;
+    int amt = ui->pendingRaise;
+    ui->pendingRaise = 0;
+    gtk_label_set_text(GTK_LABEL(ui->pendingRaiseLabel), "Total: 0 pts");
+    sendAction(ui, "raise", amt);
+}
+
+static void onAllInClicked(GtkWidget * /*btn*/, gpointer data) {
+    auto *ui = static_cast<GameUI *>(data);
+    if (!g_hasLastState) return;
+    int pts = g_lastGameState.players[ui->mySeat].points;
+    if (pts <= 0) return;
+    ui->pendingRaise = 0;
+    gtk_label_set_text(GTK_LABEL(ui->pendingRaiseLabel), "Total: 0 pts");
+    sendAction(ui, "raise", pts);
+}
+
+static void onClearRaiseClicked(GtkWidget * /*btn*/, gpointer data) {
+    auto *ui = static_cast<GameUI *>(data);
+    ui->pendingRaise = 0;
+    gtk_label_set_text(GTK_LABEL(ui->pendingRaiseLabel), "Total: 0 pts");
 }
 
 static void onAddPointsClicked(GtkWidget *btn, gpointer data) {
@@ -998,7 +1109,7 @@ GameUI *guiBuildGame(Client *client) {
         {&ui->foldBtn, "Fold", "action-btn", "fold-btn", G_CALLBACK(onFoldClicked) }, 
         {&ui->callBtn, "Call", "action-btn", "call-btn", G_CALLBACK(onCallClicked) }, 
         {&ui->checkBtn, "Check", "action-btn", "check-btn", G_CALLBACK(onCheckClicked) }, 
-        {&ui->raiseBtn, "Raise", "raise-btn", "raise-btn", G_CALLBACK(onRaiseClicked) },
+        {&ui->raiseBtn, "+Add", "raise-btn", "raise-btn", G_CALLBACK(onRaiseClicked) },
 
     };
 
@@ -1011,12 +1122,41 @@ GameUI *guiBuildGame(Client *client) {
         gtk_box_pack_start(GTK_BOX(btnBar), *b.w, FALSE, FALSE, 0);
     }
 
-    //raise amount 
-    ui->raiseAmountCombo = gtk_combo_box_text_new(); 
-    for (const char *a : {"5", "10", "25", "50", "100", "500" })
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->raiseAmountCombo), a); 
-    gtk_combo_box_set_active(GTK_COMBO_BOX(ui->raiseAmountCombo), 0); 
-    gtk_box_pack_start(GTK_BOX(btnBar), ui->raiseAmountCombo, FALSE, FALSE, 0); 
+    //raise amount combo
+    ui->raiseAmountCombo = gtk_combo_box_text_new();
+    for (const char *a : {"5", "10", "25", "50", "100", "500"})
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->raiseAmountCombo), a);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(ui->raiseAmountCombo), 0);
+    gtk_box_pack_start(GTK_BOX(btnBar), ui->raiseAmountCombo, FALSE, FALSE, 0);
+
+    // running raise total label
+    ui->pendingRaiseLabel = gtk_label_new("Total: 0 pts");
+    gtk_widget_set_name(ui->pendingRaiseLabel, "pending-raise-label");
+    gtk_box_pack_start(GTK_BOX(btnBar), ui->pendingRaiseLabel, FALSE, FALSE, 0);
+
+    // send raise button
+    ui->sendRaiseBtn = gtk_button_new_with_label("Send Raise");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->sendRaiseBtn), "action-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->sendRaiseBtn), "send-raise-btn");
+    gtk_widget_set_sensitive(ui->sendRaiseBtn, FALSE);
+    g_signal_connect(ui->sendRaiseBtn, "clicked", G_CALLBACK(onSendRaiseClicked), ui);
+    gtk_box_pack_start(GTK_BOX(btnBar), ui->sendRaiseBtn, FALSE, FALSE, 0);
+
+    // all-in button
+    ui->allInBtn = gtk_button_new_with_label("All In");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->allInBtn), "action-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->allInBtn), "all-in-btn");
+    gtk_widget_set_sensitive(ui->allInBtn, FALSE);
+    g_signal_connect(ui->allInBtn, "clicked", G_CALLBACK(onAllInClicked), ui);
+    gtk_box_pack_start(GTK_BOX(btnBar), ui->allInBtn, FALSE, FALSE, 0);
+
+    // clear raise button
+    ui->clearRaiseBtn = gtk_button_new_with_label("Clear");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->clearRaiseBtn), "action-btn");
+    gtk_style_context_add_class(gtk_widget_get_style_context(ui->clearRaiseBtn), "clear-raise-btn");
+    gtk_widget_set_sensitive(ui->clearRaiseBtn, FALSE);
+    g_signal_connect(ui->clearRaiseBtn, "clicked", G_CALLBACK(onClearRaiseClicked), ui);
+    gtk_box_pack_start(GTK_BOX(btnBar), ui->clearRaiseBtn, FALSE, FALSE, 0);
 
     //10 points button
     ui->addPointsBtn = gtk_button_new_with_label("+500 Points"); 
@@ -1045,9 +1185,11 @@ GameUI *guiBuildGame(Client *client) {
 
 /////////////render game /////////////////
 void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
-    if (!ui || !gs) 
-        return; 
-    ui->mySeat = mySeat; 
+    if (!ui || !gs)
+        return;
+    g_lastGameState = *gs;
+    g_hasLastState  = true;
+    ui->mySeat = mySeat;
 
     //phase label
     static const char *phaseNames[] = {
@@ -1241,15 +1383,23 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
 
 ///////gui enable buttons//////////////
 void guiEnableButtons(GameUI *ui, int canCheck, int currentBet) {
-    if (!ui) return; 
-    char label[32]; 
-    std::snprintf(label, sizeof(label), "Call (%d)", currentBet); 
-    gtk_button_set_label(GTK_BUTTON(ui->callBtn), label); 
+    if (!ui) return;
+    // reset pending raise at the start of each turn
+    ui->pendingRaise = 0;
+    if (ui->pendingRaiseLabel)
+        gtk_label_set_text(GTK_LABEL(ui->pendingRaiseLabel), "Total: 0 pts");
 
-    gtk_widget_set_sensitive (ui->foldBtn, TRUE); 
-    gtk_widget_set_sensitive (ui->callBtn, currentBet >0 ? TRUE: FALSE); 
-    gtk_widget_set_sensitive (ui->checkBtn, canCheck ? TRUE: FALSE); 
-    gtk_widget_set_sensitive(ui->raiseBtn, TRUE); 
+    char label[32];
+    std::snprintf(label, sizeof(label), "Call (%d)", currentBet);
+    gtk_button_set_label(GTK_BUTTON(ui->callBtn), label);
+
+    gtk_widget_set_sensitive(ui->foldBtn,       TRUE);
+    gtk_widget_set_sensitive(ui->callBtn,       currentBet > 0 ? TRUE : FALSE);
+    gtk_widget_set_sensitive(ui->checkBtn,      canCheck    ? TRUE : FALSE);
+    gtk_widget_set_sensitive(ui->raiseBtn,      TRUE);
+    gtk_widget_set_sensitive(ui->sendRaiseBtn,  TRUE);
+    gtk_widget_set_sensitive(ui->allInBtn,      TRUE);
+    gtk_widget_set_sensitive(ui->clearRaiseBtn, TRUE);
 }
 
 /////////////////guishow win//////////////
@@ -1312,9 +1462,39 @@ void guiShowSplitWin(GameUI *ui, const char **names, int count, int share, const
 
 void guiShowGameWin(GameUI *ui, const char *winnerName) {
     if (!ui) return;
-    char buf[128];
-    std::snprintf(buf, sizeof(buf), "%s wins the game!", winnerName);
-    gtk_label_set_text(GTK_LABEL(ui->winnerLabel), buf);
+
+    std::string text = std::string(winnerName) + " wins the game!\n\nFinal Standings:\n";
+
+    if (g_hasLastState) {
+        // collect connected players and sort by points descending
+        struct Entry { const char *name; int points; };
+        Entry entries[MAX_PLAYERS];
+        int count = 0;
+        for (int i = 0; i < MAX_PLAYERS; i++) {
+            const Player &p = g_lastGameState.players[i];
+            if (p.connected && p.name[0] != '\0')
+                entries[count++] = { p.name, p.points };
+        }
+        // simple insertion sort
+        for (int i = 1; i < count; i++) {
+            Entry key = entries[i];
+            int j = i - 1;
+            while (j >= 0 && entries[j].points < key.points) {
+                entries[j + 1] = entries[j];
+                j--;
+            }
+            entries[j + 1] = key;
+        }
+        static const char *ordinals[] = { "1st", "2nd", "3rd", "4th", "5th", "6th", "7th" };
+        char line[64];
+        for (int i = 0; i < count && i < 7; i++) {
+            std::snprintf(line, sizeof(line), "%s  %-14s  %d pts\n",
+                          ordinals[i], entries[i].name, entries[i].points);
+            text += line;
+        }
+    }
+
+    gtk_label_set_text(GTK_LABEL(ui->winnerLabel), text.c_str());
     if (ui->lastActionSourceID != 0) {
         g_source_remove(ui->lastActionSourceID);
         ui->lastActionSourceID = 0;

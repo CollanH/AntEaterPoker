@@ -634,7 +634,7 @@ static std::string serialize_state_impl(const GameState& gs, int viewer_seat)
 
         const size_t name_len = bounded_strlen(player.name, kMaxNameLen);
         const std::string player_name(player.name, name_len);
-        const bool show_cards = (viewer_seat < 0 || i == viewer_seat);
+        const bool show_cards = (viewer_seat < 0 || i == viewer_seat || gs.phase == SHOWDOWN);
 
         json << "{";
         json << "\"seat\":" << player.seat << ",";
@@ -642,7 +642,9 @@ static std::string serialize_state_impl(const GameState& gs, int viewer_seat)
         json << "\"points\":" << player.points << ",";
         json << "\"connected\":" << player.connected << ",";
         json << "\"folded\":" << player.folded << ",";
-        json << "\"handSize\":" << (show_cards ? player.hand_size : 0);
+        // always send true handSize so opponents render face-down card placeholders;
+        // rank/suit fields are omitted for opponents so their values stay hidden
+        json << "\"handSize\":" << player.hand_size;
         if (show_cards) {
             for (int j = 0; j < player.hand_size && j < 7; ++j) {
                 json << ",\"h" << j << "r\":" << player.hand[j].rank;

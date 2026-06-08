@@ -17,12 +17,12 @@ struct LoginUI {
 };
 
 struct GameModeUI {
-    GtkWidget *window = nullptr; 
-    GtkWidget *texasholdemBtn = nullptr;  
-    GtkWidget *anteaterBtn = nullptr; 
-    GtkWidget *omahaBtn = nullptr; 
-    GtkWidget *sevenstudBtn = nullptr; 
-
+    GtkWidget *window = nullptr;
+    GtkWidget *texasholdemBtn = nullptr;
+    GtkWidget *anteaterBtn = nullptr;
+    GtkWidget *omahaBtn = nullptr;
+    GtkWidget *sevenstudBtn = nullptr;
+    GtkWidget *statusLabel = nullptr;
 };
 
 struct SetupUI {
@@ -66,7 +66,12 @@ struct GameUI{
     GtkWidget *callBtn = nullptr; 
     GtkWidget *checkBtn = nullptr; 
     GtkWidget *raiseBtn = nullptr; 
-    GtkWidget *raiseAmountCombo = nullptr; 
+    GtkWidget *raiseAmountCombo = nullptr;
+    GtkWidget *pendingRaiseLabel = nullptr;
+    GtkWidget *sendRaiseBtn = nullptr;
+    GtkWidget *allInBtn = nullptr;
+    GtkWidget *clearRaiseBtn = nullptr;
+    int pendingRaise = 0;
     GtkWidget *addPointsBtn = nullptr; 
     GtkWidget *winnerOverlay = nullptr;
     GtkWidget *winnerLabel = nullptr;
@@ -98,7 +103,9 @@ void guiShowWin(GameUI *ui, const char *winnerName, int pointsWon, const char *h
 void guiShowSplitWin(GameUI *ui, const char **names, int count, int share, const char *handName);
 void guiShowGameWin(GameUI *ui, const char *winnerName);
 void guiShowError(LoginUI *ui, const char *message); 
-void guiModeSelect(GameModeUI *ui); 
+void guiModeSelect(GameModeUI *ui);
+void guiSetModeLock(const char *modeStr);
+void guiClearModeLock(void);
 void guiGameType (SetupUI *ui); 
 void guiWaitRoom(WaitingRoomUI *ui);
 void guiUpdateWaitRoom(const GameState *gs);

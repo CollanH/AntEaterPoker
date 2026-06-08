@@ -204,6 +204,25 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         if (ui) guiEnableButtons(ui, 0, 0);
         guiSwitchTo("mode_select");
     }
+    else if (msg.rfind("MODELOCK:", 0) == 0) {
+        guiSetModeLock(msg.substr(9).c_str());
+        return;
+    }
+    else if (msg == "PVAI_BLOCKED") {
+        GtkWidget *dlg = gtk_message_dialog_new(
+            nullptr, GTK_DIALOG_MODAL,
+            GTK_MESSAGE_ERROR, GTK_BUTTONS_OK,
+            "Cannot start PvAI — multiple players are connected to the server.\n"
+            "PvAI is only available when you are the only player.");
+        gtk_dialog_run(GTK_DIALOG(dlg));
+        gtk_widget_destroy(dlg);
+        guiSwitchTo("mode_select");
+        return;
+    }
+    else if (msg == "MODEUNLOCK") {
+        guiClearModeLock();
+        return;
+    }
     else if (msg.rfind("WIN:", 0) == 0) {
         // WIN:<name>:<points>:<handname>
         std::string rest   = msg.substr(4);

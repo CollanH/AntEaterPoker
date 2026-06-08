@@ -57,6 +57,7 @@ static const char *modeToString(GameMode m) {
 
 extern void ServerStartGame();
 extern void ServerEndGame();
+extern void ServerBeginEndGame();
 extern void ServerShutdown();
 extern void ServerToggleEquity();
 extern bool ServerEquityEnabled();
@@ -73,10 +74,10 @@ static void onStartClicked(GtkWidget *widget, gpointer data) {
 // callback for end game button click
 static void onEndGameClicked(GtkWidget *widget, gpointer data) {
     ServerUI *ui = (ServerUI *)data;
-    gtk_label_set_text(GTK_LABEL(ui->statusLabel), "status: game ended.");
-    gtk_widget_set_sensitive(ui->startBtn, TRUE);
+    gtk_label_set_text(GTK_LABEL(ui->statusLabel), "status: showing final scores...");
+    gtk_widget_set_sensitive(ui->startBtn, FALSE);
     gtk_widget_set_sensitive(ui->endBtn, FALSE);
-    ServerEndGame();
+    ServerBeginEndGame();
 }
 
 // callback for shutdown button click — notifies all clients before quitting
