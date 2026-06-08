@@ -1290,7 +1290,21 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
             if (!cardRow) continue;
             gtk_container_remove(GTK_CONTAINER(cardRow), GTK_WIDGET(ui->cardImages[i][j]));
 
-            GtkWidget *newCard = makeCard(p.hand[j].rank, p.hand[j].suit, !showFaceUp, smallCard);
+            //determine face-up/down per card for SEVENSTUD
+            bool cardFaceDown;
+            if(gs->game_mode == SEVENSTUD && i != mySeat && gs->phase != SHOWDOWN){
+                //opponents: cards 0, 1 face down, 2-5 face up,6 face down
+                cardFaceDown = (j == 0 || j == 1 || j == 6);     
+            }
+            else {
+                /*
+                local player always sees all their cards face up at
+                showdown everyone sees all cards
+                */
+               cardFaceDown =!(showFaceUp);
+            }
+
+            GtkWidget *newCard = makeCard(p.hand[j].rank, p.hand[j].suit, cardFaceDown, smallCard);
             ui->cardImages[i][j] = newCard;
             gtk_box_pack_start(GTK_BOX(cardRow), GTK_WIDGET(newCard), gboolean(FALSE), gboolean(FALSE), guint(0));
             gtk_widget_show_all(GTK_WIDGET(newCard));
@@ -1300,6 +1314,12 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
         for (int j = maxSlots; j < 7; j++) {
             if (ui->cardImages[i][j])
                 gtk_widget_hide(ui->cardImages[i][j]);
+        }
+        // add card count badge for SEVENSTUD
+        if(gs->game_mode == SEVENSTUD && p.hand_size > 0){
+            char countText[16];
+            std::snprintf(countText, sizeof(countText), "%d cards", p.hand_size);
+            gtk_label_set_text(GTK_LABEL(ui->seatPtsLabels[i]), (std::string(buf) + "  |  " + countText).c_str());
         }
         // also hide undealt slots within the valid range
         for (int j = cardsToShow; j < maxSlots; j++) {
