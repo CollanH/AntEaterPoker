@@ -1265,9 +1265,9 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
         gtk_label_set_text(GTK_LABEL(ui->seatPtsLabels[i]), buf);
 
         bool showFaceUp  = (i == mySeat) || (gs->phase == SHOWDOWN);
-        int maxCards = (gs->game_mode == SEVENSTUD) ? 7 : 2;
+        int maxCards = (gs->game_mode == SEVENSTUD) ? 7 : (gs->game_mode == OMAHA) ? 4 : 2;
         //show/hide extra card slots based on game mode
-        int maxSlots = (gs->game_mode == SEVENSTUD) ? 7 : 2;
+        int maxSlots = maxCards;
         for(int j = 0; j < 7; j++){
             if(ui->cardImages[i][j]){
                 if(j < maxSlots)

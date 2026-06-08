@@ -553,6 +553,11 @@ static void serverNextPhase(void)
                     winScore = BestFiveCards(wp.hand, wp.hand_size,
                                              g_gameState.game_mode, bestCards);
                 }
+                else if (g_gameState.game_mode == OMAHA)
+                {
+                    winScore = BestFiveOmaha(wp.hand, wp.hand_size,
+                                             g_gameState.community, bestCards);
+                }
                 else
                 {
                     Card pool[7];
@@ -589,6 +594,11 @@ static void serverNextPhase(void)
                     {
                         BestFiveCards(wp.hand, wp.hand_size,
                                       g_gameState.game_mode, wCards);
+                    }
+                    else if (g_gameState.game_mode == OMAHA)
+                    {
+                        BestFiveOmaha(wp.hand, wp.hand_size,
+                                      g_gameState.community, wCards);
                     }
                     else
                     {
