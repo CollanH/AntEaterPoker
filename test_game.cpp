@@ -872,6 +872,231 @@ void testNextTurnWrapsWithGaps()
     printf("PASS: testNextTurnWrapsWithGaps\n");
 }
 
+// ── Omaha evaluation tests ───────────────────────────────────────────────────
+// All Omaha tests verify the "exactly 2 hole + 3 community" rule is enforced.
+
+// Best hand uses exactly 2 hole cards — not 1 or 3.
+// Hole: A-A-2-3  Board: A-K-Q-J-10
+// Using 3 hole cards (A-A-A) would be a three-of-a-kind.
+// Legal best (2 hole + 3 comm): A-A + K-Q-J = two aces, top kicker → Pair AA KQJ
+// But A + K-Q-J-10 gives royal straight with just 1 hole card — also illegal.
+// Legal royal: hole A-x, comm K-Q-J-10 needs 2 hole cards touching the board.
+// With hole A-A-2-3 and comm A-K-Q-J-10:
+//   best legal = A(hole)+A(hole) + A(comm)+K(comm)+Q(comm) → Three Aces
+static void testOmahaUsesExactlyTwoHoleCards()
+{
+    GameState gs = makeState(1, OMAHA);
+    // board has an ace too — using only 1 hole card would give 4-of-a-kind (illegal in Omaha)
+    gs.community[0] = makeCard(1,  SPADES);   // A
+    gs.community[1] = makeCard(13, HEARTS);   // K
+    gs.community[2] = makeCard(12, DIAMONDS); // Q
+    gs.community[3] = makeCard(11, CLUBS);    // J
+    gs.community[4] = makeCard(10, SPADES);   // 10
+
+    gs.players[0].hand[0] = makeCard(1, CLUBS);    // A
+    gs.players[0].hand[1] = makeCard(1, HEARTS);   // A
+    gs.players[0].hand[2] = makeCard(2, SPADES);
+    gs.players[0].hand[3] = makeCard(3, DIAMONDS);
+    gs.players[0].hand_size = 4;
+    gs.pot = 0;
+
+    int winners[MAX_PLAYERS]; int wc;
+    DetermineWinner(&gs, winners, &wc);
+    assert(wc == 1 && winners[0] == 0);
+
+    // Legal best: A(hole)+A(hole) + A(comm)+K(comm)+Q(comm) = three Aces
+    // NOT four-of-a-kind (would need 3 hole cards), NOT royal straight (only 1 hole card)
+    Card out[5];
+    HandScore hs = BestFiveOmaha(gs.players[0].hand, 4, gs.community, out);
+    assert(hs.v[0] == THREE_OF_A_KIND);
+    printf("PASS: testOmahaUsesExactlyTwoHoleCards\n");
+}
+
+// Two players: player 0 has the flush using exactly 2 hole cards + 3 comm.
+// Player 1 has a straight that would only work with 1 hole card — illegal in Omaha.
+// Player 1's legal best is a pair, so player 0 wins.
+static void testOmahaFlushBeatsIllegalStraight()
+{
+    GameState gs = makeState(2, OMAHA);
+    // board: 9h 8h 7h 6c 2d
+    gs.community[0] = makeCard(9, HEARTS);
+    gs.community[1] = makeCard(8, HEARTS);
+    gs.community[2] = makeCard(7, HEARTS);
+    gs.community[3] = makeCard(6, CLUBS);
+    gs.community[4] = makeCard(2, DIAMONDS);
+    gs.pot = 100;
+
+    // P0: Ah Kh 3s 4d — Ah+Kh(hole) + 9h+8h+7h(comm) = Ace-high flush in hearts
+    gs.players[0].hand[0] = makeCard(1,  HEARTS);  // A
+    gs.players[0].hand[1] = makeCard(13, HEARTS);  // K
+    gs.players[0].hand[2] = makeCard(3,  SPADES);
+    gs.players[0].hand[3] = makeCard(4,  DIAMONDS);
+    gs.players[0].hand_size = 4;
+
+    // P1: 10s 5c 3h 2h — 10+5(hole) + 9+8+7(comm) = straight 10-high (legal: 2 hole + 3 comm)
+    // P0 flush beats P1 straight
+    gs.players[1].hand[0] = makeCard(10, SPADES);
+    gs.players[1].hand[1] = makeCard(5,  CLUBS);
+    gs.players[1].hand[2] = makeCard(3,  HEARTS);
+    gs.players[1].hand[3] = makeCard(2,  HEARTS);
+    gs.players[1].hand_size = 4;
+
+    int winners[MAX_PLAYERS]; int wc;
+    DetermineWinner(&gs, winners, &wc);
+    assert(wc == 1);
+    assert(winners[0] == 0); // flush beats straight
+    assert(gs.players[0].points == 200);
+    printf("PASS: testOmahaFlushBeatsIllegalStraight\n");
+}
+
+// The 2+3 rule must mean a full house isn't possible when the board pairs
+// and the player only has one matching hole card (would need 3 hole cards).
+// Hole: K-K-2-3   Board: K-A-A-5-6
+// Using 3 hole cards: K+K+K(comm) would be three Kings — illegal
+// Legal best: K(h1)+K(h2) + K(comm)+A(comm)+A(comm) = full house KK-KAA... wait,
+// K+K(hole) + K+A+A(comm) = full house Kings full of Aces. That's valid — uses 2 hole + 3 comm.
+static void testOmahaFullHouseTwoHolePlusThreeComm()
+{
+    GameState gs = makeState(1, OMAHA);
+    gs.community[0] = makeCard(13, SPADES);   // K
+    gs.community[1] = makeCard(1,  CLUBS);    // A
+    gs.community[2] = makeCard(1,  HEARTS);   // A
+    gs.community[3] = makeCard(5,  DIAMONDS);
+    gs.community[4] = makeCard(6,  SPADES);
+    gs.pot = 0;
+
+    gs.players[0].hand[0] = makeCard(13, HEARTS);    // K
+    gs.players[0].hand[1] = makeCard(13, DIAMONDS);  // K
+    gs.players[0].hand[2] = makeCard(2,  CLUBS);
+    gs.players[0].hand[3] = makeCard(3,  SPADES);
+    gs.players[0].hand_size = 4;
+
+    Card out[5];
+    HandScore hs = BestFiveOmaha(gs.players[0].hand, 4, gs.community, out);
+    // K(hole)+K(hole) + K(comm)+A(comm)+A(comm) → FULL_HOUSE Kings full of Aces
+    assert(hs.v[0] == FULL_HOUSE);
+    assert(hs.v[1] == 13); // trip rank = Kings
+    assert(hs.v[2] == 14); // pair rank  = Aces
+    printf("PASS: testOmahaFullHouseTwoHolePlusThreeComm\n");
+}
+
+// DetermineWinner picks the correct Omaha winner between two players
+// where the weaker Texas hand (if evaluated naively) would be reversed.
+// P0 hole: 2c 3c 4c 5c  Board: Ac 6c 7d 8d 9d
+//   Naive best (ignoring rule): 5 clubs → flush
+//   Legal Omaha best: 2c+3c (hole) + Ac+6c+7d → not a flush (mixed suits on 3rd comm)
+//   Actually 2c+3c + Ac+6c = 4 clubs but only 3 comm cards max, pick 3:
+//   Best flush: 2c+3c(hole) + Ac+6c+?  — need 3 community clubs but board only has Ac,6c (2 clubs)
+//   So no flush is possible with 2 hole cards + 3 comm for P0.
+//   Best: 2+3+4+5+6 straight (2hole: 2c+3c, 3comm: 4... wait 4 is not on board)
+//   Let me redesign: simpler scenario.
+// P0 hole: Kc Qc 2s 3s   Board: Ac Jc 10c 4d 5d
+//   Legal: Kc+Qc(hole) + Ac+Jc+10c(comm) = Ace-high flush in clubs ✓
+// P1 hole: Ks Qs 2d 3d   Board same
+//   Legal: Ks+Qs(hole) + Ac+Jc+10c(comm) = no flush (mixed suits), best = straight A-K-Q-J-10
+// Flush beats straight → P0 wins
+static void testOmahaWinnerFlushVsStraight()
+{
+    GameState gs = makeState(2, OMAHA);
+    gs.community[0] = makeCard(1,  CLUBS);    // Ac
+    gs.community[1] = makeCard(11, CLUBS);    // Jc
+    gs.community[2] = makeCard(10, CLUBS);    // 10c
+    gs.community[3] = makeCard(4,  DIAMONDS);
+    gs.community[4] = makeCard(5,  DIAMONDS);
+    gs.pot = 200;
+
+    gs.players[0].hand[0] = makeCard(13, CLUBS);    // Kc
+    gs.players[0].hand[1] = makeCard(12, CLUBS);    // Qc
+    gs.players[0].hand[2] = makeCard(2,  SPADES);
+    gs.players[0].hand[3] = makeCard(3,  SPADES);
+    gs.players[0].hand_size = 4;
+
+    gs.players[1].hand[0] = makeCard(13, SPADES);   // Ks
+    gs.players[1].hand[1] = makeCard(12, SPADES);   // Qs
+    gs.players[1].hand[2] = makeCard(2,  DIAMONDS);
+    gs.players[1].hand[3] = makeCard(3,  DIAMONDS);
+    gs.players[1].hand_size = 4;
+
+    int winners[MAX_PLAYERS]; int wc;
+    DetermineWinner(&gs, winners, &wc);
+    assert(wc == 1);
+    assert(winners[0] == 0); // P0 flush (clubs) beats P1 straight
+    assert(gs.players[0].points == 300);
+    printf("PASS: testOmahaWinnerFlushVsStraight\n");
+}
+
+// BestFiveOmaha outarray: confirm the 5 returned cards are valid (2 from hole, 3 from comm)
+static void testOmahaBestFiveOutCards()
+{
+    // P hole: Ah As 2c 3c   Board: Ad Kd Qd Jd 10d
+    // Best legal: Ah+As(hole) + Ad+Kd+Qd(comm) = three Aces
+    Card hole[4] = {
+        makeCard(1,  HEARTS),   // Ah
+        makeCard(1,  SPADES),   // As
+        makeCard(2,  CLUBS),
+        makeCard(3,  CLUBS),
+    };
+    Card comm[5] = {
+        makeCard(1,  DIAMONDS), // Ad
+        makeCard(13, DIAMONDS), // Kd
+        makeCard(12, DIAMONDS), // Qd
+        makeCard(11, DIAMONDS), // Jd
+        makeCard(10, DIAMONDS), // 10d
+    };
+    Card out[5];
+    HandScore hs = BestFiveOmaha(hole, 4, comm, out);
+    assert(hs.v[0] == THREE_OF_A_KIND);
+
+    // verify out[]: exactly 2 cards must come from hole[], 3 from comm[]
+    int fromHole = 0, fromComm = 0;
+    for (int i = 0; i < 5; i++) {
+        bool inHole = false, inComm = false;
+        for (int h = 0; h < 4; h++)
+            if (out[i].rank == hole[h].rank && out[i].suit == hole[h].suit) inHole = true;
+        for (int c = 0; c < 5; c++)
+            if (out[i].rank == comm[c].rank && out[i].suit == comm[c].suit) inComm = true;
+        if (inHole) fromHole++;
+        else if (inComm) fromComm++;
+    }
+    assert(fromHole == 2);
+    assert(fromComm == 3);
+    printf("PASS: testOmahaBestFiveOutCards\n");
+}
+
+// Omaha split pot: both players make THREE_OF_A_KIND 2-2-2 with Q-J kicker
+// Board: 2h 2d 2c Kh 5d
+// P0 hole: Js Qs Xs Xs  P1 hole: Jd Qd Yd Yd
+// Best legal for both: J+Q(hole) + 2+2+2(comm) = 222QJ → identical hand → split
+static void testOmahaSplitPot()
+{
+    GameState gs = makeState(2, OMAHA);
+    gs.community[0] = makeCard(2,  HEARTS);
+    gs.community[1] = makeCard(2,  DIAMONDS);
+    gs.community[2] = makeCard(2,  CLUBS);
+    gs.community[3] = makeCard(13, HEARTS);   // K — not used in best hand
+    gs.community[4] = makeCard(5,  DIAMONDS); // 5 — not used in best hand
+    gs.pot = 100;
+
+    gs.players[0].hand[0] = makeCard(11, SPADES);   // J
+    gs.players[0].hand[1] = makeCard(12, SPADES);   // Q
+    gs.players[0].hand[2] = makeCard(3,  SPADES);
+    gs.players[0].hand[3] = makeCard(4,  SPADES);
+    gs.players[0].hand_size = 4;
+
+    gs.players[1].hand[0] = makeCard(11, DIAMONDS); // J
+    gs.players[1].hand[1] = makeCard(12, DIAMONDS); // Q
+    gs.players[1].hand[2] = makeCard(6,  HEARTS);
+    gs.players[1].hand[3] = makeCard(7,  HEARTS);
+    gs.players[1].hand_size = 4;
+
+    int winners[MAX_PLAYERS]; int wc;
+    DetermineWinner(&gs, winners, &wc);
+    assert(wc == 2);
+    assert(gs.players[0].points == 150);
+    assert(gs.players[1].points == 150);
+    printf("PASS: testOmahaSplitPot\n");
+}
+
 // ── main ─────────────────────────────────────────────────────────────────────
 
 int main()
@@ -918,6 +1143,14 @@ int main()
     testNonSplitDifferentKicker();
     testSplitPotHighCardBoard();
     testSplitPotIgnoresFolded();
+
+    printf("\n=== Omaha evaluation ===\n");
+    testOmahaUsesExactlyTwoHoleCards();
+    testOmahaFlushBeatsIllegalStraight();
+    testOmahaFullHouseTwoHolePlusThreeComm();
+    testOmahaWinnerFlushVsStraight();
+    testOmahaBestFiveOutCards();
+    testOmahaSplitPot();
 
     printf("\n=== NextTurn ===\n");
     testNextTurnBasic();

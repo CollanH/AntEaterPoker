@@ -67,6 +67,9 @@ HandScore BestHand(Card *cards, int n, GameMode mode);
 //same as BestHand but also writes the winning 5 cards into out[5]
 HandScore BestFiveCards(Card *cards, int n, GameMode mode, Card out[5]);
 
+//Omaha-specific: pick best 2 hole cards + 3 community (exactly 2+3 rule), writes out[5]
+HandScore BestFiveOmaha(const Card *hole, int holeSize, const Card *comm, Card out[5]);
+
 //compares all non-folded players' hands, splits pot among tied winners, returns seat of first
 //winner or -1 if none. winners[] is filled with winning seat indices; winnerCount receives total.
 int DetermineWinner(GameState *gs, int winners[MAX_PLAYERS], int *winnerCount);
