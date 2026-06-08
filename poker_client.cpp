@@ -204,6 +204,14 @@ void PokerClientController::handleServerMessage(const std::string& msg)
         if (ui) guiEnableButtons(ui, 0, 0);
         guiSwitchTo("mode_select");
     }
+    else if (msg.rfind("MODELOCK:", 0) == 0) {
+        guiSetModeLock(msg.substr(9).c_str());
+        return;
+    }
+    else if (msg == "MODEUNLOCK") {
+        guiClearModeLock();
+        return;
+    }
     else if (msg.rfind("WIN:", 0) == 0) {
         // WIN:<name>:<points>:<handname>
         std::string rest   = msg.substr(4);

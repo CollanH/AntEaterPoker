@@ -46,6 +46,11 @@ static const char *STYLES =
     "  font-size: 14px; font-weight: normal; padding: 10px 24px;"
     "  border-radius: 4px; border: none; min-width: 180px; }"
     ".mode-btn:hover { background-color: #8BCB00; }"
+    ".mode-btn:disabled { background-color: #3a3a3a; color: #666666;"
+    "  opacity: 0.55; }"
+    "#mode-lock-banner { background-color: #b8860b; color: #000000;"
+    "  font-size: 13px; font-weight: bold; padding: 6px 16px;"
+    "  border-radius: 4px; }"
 
     //labels: seat, pot, phase, turn timer, winner, waiting room status 
     ".seat-label { background-color: #76B900; color: #000000;"
@@ -125,6 +130,8 @@ static BotSeatsUI    *gBotSeatsUI = nullptr;
 static WaitingRoomUI *gWaitUI   = nullptr;
 static GameUI        *gGameUI   = nullptr;
 static Client        *gClient   = nullptr;
+
+static std::string g_lockedMode; // empty = no lock; set to mode string when a waiting room is active
 
 static const char *BOT_NAMES[4] = { "ZOTTY", "ANITA", "ALDRICH", "ANTSY" };
 static const char *BOT_DISPLAY[4] = {
@@ -379,20 +386,25 @@ void guiShowError(LoginUI *ui, const char *message) {
 
 ///////////game mode select screen////////////
 static void onModeSelected(GtkWidget * /*btn*/, gpointer data) {
-    auto mode = static_cast<GameMode>(reinterpret_cast<gintptr>(data)); 
+    auto mode = static_cast<GameMode>(reinterpret_cast<gintptr>(data));
 
-    //notifying server of event 
-    if (clientIsConnected(gClient)) {
-        static const char *modeNames[] = {
-            "TEXASHOLDEM", "ANTEATER_MODE", "OMAHA", "SEVENSTUD" }; 
-    
-        gClient->send_line(std::string("EVENT mode:") + modeNames[mode]); 
-    
-        }
+    static const char *modeNames[] = {
+        "TEXASHOLDEM", "ANTEATER_MODE", "OMAHA", "SEVENSTUD" };
 
-    gSetupUI = guiBuildSetup(mode); 
-    guiGameType(gSetupUI); 
-    
+    if (clientIsConnected(gClient))
+        gClient->send_line(std::string("EVENT mode:") + modeNames[mode]);
+
+    // if a waiting room is already active for this mode, skip setup and join it directly
+    if (!g_lockedMode.empty() && g_lockedMode == modeNames[mode]) {
+        if (clientIsConnected(gClient))
+            gClient->send_line("EVENT pvp");
+        gWaitUI = guiBuildWaitRoom();
+        guiWaitRoom(gWaitUI);
+        return;
+    }
+
+    gSetupUI = guiBuildSetup(mode);
+    guiGameType(gSetupUI);
 }
 
 GameModeUI *guiBuildModeSelect() {
@@ -410,6 +422,11 @@ GameModeUI *guiBuildModeSelect() {
     GtkWidget *title = gtk_label_new("Select Game Mode");
     gtk_widget_set_name(title, "screen-title");
     gtk_box_pack_start(GTK_BOX(box), title, FALSE, FALSE, 0);
+
+    ui->statusLabel = gtk_label_new("");
+    gtk_widget_set_name(ui->statusLabel, "mode-lock-banner");
+    gtk_widget_set_no_show_all(ui->statusLabel, TRUE);
+    gtk_box_pack_start(GTK_BOX(box), ui->statusLabel, FALSE, FALSE, 0);
 
     struct { const char *label; GameMode mode; GtkWidget **btn; } modes[] = {
         { " Texas Hold'em",   TEXASHOLDEM,   &ui->texasholdemBtn },
@@ -435,7 +452,44 @@ GameModeUI *guiBuildModeSelect() {
 }
 
 void guiModeSelect(GameModeUI */*ui*/) {
-    switchTo("mode_select"); 
+    switchTo("mode_select");
+}
+
+void guiSetModeLock(const char *modeStr)
+{
+    g_lockedMode = modeStr;
+    if (!gModeUI) return;
+
+    std::string m(modeStr);
+    const char *display = modeStr;
+    if      (m == "TEXASHOLDEM")   display = "Texas Hold'em";
+    else if (m == "ANTEATER_MODE") display = "Anteater Poker";
+    else if (m == "OMAHA")         display = "Omaha";
+    else if (m == "SEVENSTUD")     display = "Seven-Card Stud";
+
+    char banner[128];
+    snprintf(banner, sizeof(banner), "%s Waiting Room Active", display);
+    gtk_label_set_text(GTK_LABEL(gModeUI->statusLabel), banner);
+    gtk_widget_show(gModeUI->statusLabel);
+
+    // keep the active mode clickable (joins waiting room); disable all others
+    gtk_widget_set_sensitive(gModeUI->texasholdemBtn, m == "TEXASHOLDEM"   ? TRUE : FALSE);
+    gtk_widget_set_sensitive(gModeUI->anteaterBtn,    m == "ANTEATER_MODE" ? TRUE : FALSE);
+    gtk_widget_set_sensitive(gModeUI->omahaBtn,       m == "OMAHA"         ? TRUE : FALSE);
+    gtk_widget_set_sensitive(gModeUI->sevenstudBtn,   m == "SEVENSTUD"     ? TRUE : FALSE);
+}
+
+void guiClearModeLock(void)
+{
+    g_lockedMode.clear();
+    if (!gModeUI) return;
+    gtk_label_set_text(GTK_LABEL(gModeUI->statusLabel), "");
+    gtk_widget_hide(gModeUI->statusLabel);
+
+    gtk_widget_set_sensitive(gModeUI->texasholdemBtn, TRUE);
+    gtk_widget_set_sensitive(gModeUI->anteaterBtn,    TRUE);
+    gtk_widget_set_sensitive(gModeUI->omahaBtn,       TRUE);
+    gtk_widget_set_sensitive(gModeUI->sevenstudBtn,   TRUE);
 }
 
 ///////////////////pvp and pvAI screen ////////////////
