@@ -373,6 +373,26 @@ HandScore BestFiveCards(Card *cards, int n, GameMode mode, Card out[5])
 }
 
 
+HandScore BestFiveOmaha(const Card *hole, int holeSize, const Card *comm, Card out[5])
+{
+    HandScore best = {};
+    HandScore s;
+    Card five[5];
+    bool first = true;
+    for (int h1 = 0; h1 < holeSize - 1; h1++)
+    for (int h2 = h1 + 1; h2 < holeSize; h2++)
+    for (int c1 = 0; c1 < 3; c1++)
+    for (int c2 = c1 + 1; c2 < 4; c2++)
+    for (int c3 = c2 + 1; c3 < 5; c3++)
+    {
+        five[0] = hole[h1]; five[1] = hole[h2];
+        five[2] = comm[c1]; five[3] = comm[c2]; five[4] = comm[c3];
+        s = EvalFive(five, OMAHA);
+        if (first || s > best) { best = s; memcpy(out, five, 5 * sizeof(Card)); first = false; }
+    }
+    return best;
+}
+
 int DetermineWinner(GameState *gs, int winners[MAX_PLAYERS], int *winnerCount)
 {
     HandScore best = {};
