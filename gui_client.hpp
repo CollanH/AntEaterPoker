@@ -66,7 +66,12 @@ struct GameUI{
     GtkWidget *callBtn = nullptr; 
     GtkWidget *checkBtn = nullptr; 
     GtkWidget *raiseBtn = nullptr; 
-    GtkWidget *raiseAmountCombo = nullptr; 
+    GtkWidget *raiseAmountCombo = nullptr;
+    GtkWidget *pendingRaiseLabel = nullptr;
+    GtkWidget *sendRaiseBtn = nullptr;
+    GtkWidget *allInBtn = nullptr;
+    GtkWidget *clearRaiseBtn = nullptr;
+    int pendingRaise = 0;
     GtkWidget *addPointsBtn = nullptr; 
     GtkWidget *winnerOverlay = nullptr;
     GtkWidget *winnerLabel = nullptr;

@@ -634,7 +634,7 @@ static std::string serialize_state_impl(const GameState& gs, int viewer_seat)
 
         const size_t name_len = bounded_strlen(player.name, kMaxNameLen);
         const std::string player_name(player.name, name_len);
-        const bool show_cards = (viewer_seat < 0 || i == viewer_seat);
+        const bool show_cards = (viewer_seat < 0 || i == viewer_seat || gs.phase == SHOWDOWN);
 
         json << "{";
         json << "\"seat\":" << player.seat << ",";

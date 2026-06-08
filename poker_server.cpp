@@ -702,7 +702,11 @@ static void serverNewRound(void)
             if (g_isBot[i])
             {
                 g_gameState.players[i].connected = 0;
-                g_isBot[i] = false;
+                g_gameState.players[i].points    = 0;
+                memset(g_gameState.players[i].name, 0,
+                       sizeof(g_gameState.players[i].name));
+                g_isBot[i]      = false;
+                g_botProfile[i] = BOT_ZOTTY;
             }
             else
             {
@@ -793,6 +797,39 @@ static void serverNewRound(void)
 
 /* -------- End Game -------- */
 
+// Called by the server "end game" button — shows scoreboard then lets the
+// tick countdown call ServerEndGame() after a short delay.
+void ServerBeginEndGame(void)
+{
+    int              bestSeat   = -1;
+    int              bestPoints = -1;
+    std::vector<int> fds;
+    char             winMsg[128];
+
+    // find chip leader among connected players
+    for (int i = 0; i < MAX_PLAYERS; i++)
+    {
+        if (g_gameState.players[i].connected &&
+            g_gameState.players[i].points > bestPoints)
+        {
+            bestPoints = g_gameState.players[i].points;
+            bestSeat   = i;
+        }
+    }
+
+    if (bestSeat >= 0)
+    {
+        snprintf(winMsg, sizeof(winMsg), "GAMEWIN:%s:%d",
+                 g_gameState.players[bestSeat].name, bestPoints);
+        fds = server.client_fds();
+        for (int f = 0; f < (int)fds.size(); f++)
+            server.send_line_to(fds[f], winMsg);
+    }
+
+    g_gameActive    = false;
+    g_gameOverDelay = 50;   // 5 seconds at 100ms ticks, then ServerEndGame fires
+}
+
 void ServerEndGame(void)
 {
     int s;
@@ -811,14 +848,8 @@ void ServerEndGame(void)
         gtk_widget_set_sensitive(g_ui->endBtn,   FALSE);
     }
 
-    // notify all clients the game is over and unlock mode selection
-    fds = server.client_fds();
-    for (int i = 0; i < (int)fds.size(); i++) {
-        server.send_line_to(fds[i], "END");
-        server.send_line_to(fds[i], "MODEUNLOCK");
-    }
-
-    // clear all player hands; fully evict bots so the next pvai can start fresh
+    // clear all player hands; fully evict bots before broadcasting so clients
+    // see empty bot seats while the scoreboard is still showing
     for (s = 0; s < MAX_PLAYERS; s++)
     {
         g_gameState.players[s].hand_size = 0;
@@ -844,7 +875,16 @@ void ServerEndGame(void)
 
     server.update_game_state(g_gameState);
     server.broadcast_game_state_personalized(g_seatFd, MAX_PLAYERS);
-        broadcastEquityIfEnabled();
+
+    // refresh server control room so bot seats clear immediately
+    if (g_ui) guiServerUpdate(g_ui, &g_gameState);
+
+    // notify clients AFTER the clean state is sent so they leave with empty bot seats
+    fds = server.client_fds();
+    for (int i = 0; i < (int)fds.size(); i++) {
+        server.send_line_to(fds[i], "END");
+        server.send_line_to(fds[i], "MODEUNLOCK");
+    }
 
     fprintf(stderr, "[GAME] ended by server\n");
 }
@@ -952,17 +992,28 @@ static void broadcastEquityIfEnabled(void)
     int         i;
     std::vector<int> fds = server.client_fds();
 
+    // count active human seats to split the trial budget evenly
+    int activeHumans = 0;
+    for (i = 0; i < MAX_PLAYERS; i++)
+    {
+        const Player &p = g_gameState.players[i];
+        if (p.connected && !p.folded && p.hand_size > 0 && !g_isBot[i])
+            activeHumans++;
+    }
+    // fixed budget of ~500 total trials; minimum 100 per player so it stays useful
+    int trialsEach = (activeHumans > 0) ? std::max(100, 500 / activeHumans) : 500;
+
     pos += snprintf(msg + pos, sizeof(msg) - pos, "EQUITY");
     for (i = 0; i < MAX_PLAYERS; i++)
     {
         const Player &p = g_gameState.players[i];
-        if (!p.connected || p.folded || p.hand_size == 0)
+        if (!p.connected || p.folded || p.hand_size == 0 || g_isBot[i])
         {
             pos += snprintf(msg + pos, sizeof(msg) - pos, ":-1");
         }
         else
         {
-            double rate = monteCarloWinRate(&g_gameState, i, 500);
+            double rate = monteCarloWinRate(&g_gameState, i, trialsEach);
             int    pct  = (int)(rate * 100.0 + 0.5);
             pos += snprintf(msg + pos, sizeof(msg) - pos, ":%d", pct);
         }
@@ -1028,10 +1079,14 @@ void ServerStartGame(void)
             activePlayers++;
     }
 
-    // fill empty seats with bots only when exactly 1 human is playing (PvAI)
-    // with 2+ humans it is PvP — no bots added
+    // fill empty seats with bots only when exactly 1 human is playing AND
+    // no bots were already explicitly seated (pvai: handler seats them first)
+    int existingBots = 0;
+    for (i = 0; i < MAX_PLAYERS; i++)
+        if (g_isBot[i]) existingBots++;
+
     added = 0;
-    if (namedHumans == 1)
+    if (namedHumans == 1 && existingBots == 0)
     {
         for (i = 0; i < MAX_PLAYERS && added < 3; i++)
         {
@@ -1378,6 +1433,20 @@ static gboolean pollTick(gpointer data)
             {
                 if (g_gameActive)
                     continue;
+
+                // block pvai if more than 1 human is already in the server
+                {
+                    int namedHumans = 0;
+                    for (int h = 0; h < MAX_PLAYERS; h++)
+                        if (g_gameState.players[h].connected && !g_isBot[h] &&
+                            g_gameState.players[h].name[0] != '\0')
+                            namedHumans++;
+                    if (namedHumans > 1)
+                    {
+                        server.send_line_to(events[i].client_fd, "PVAI_BLOCKED");
+                        continue;
+                    }
+                }
                 std::string botList = payload.substr(5);
                 // parse comma-separated bot names: ZOTTY,ANITA,ALDRICH,...
                 // each entry fills seats 1, 2, 3, ... in order (seat 0 = human)
