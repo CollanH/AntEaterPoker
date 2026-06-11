@@ -198,7 +198,7 @@ static void loadStyles() {
     g_object_unref(p);
 }
 
-//card rendering helpers
+//card rendering helpers --before image showing cards
 
 static const char *rankToName (int rank) {
     static const char *nums[] = {"", "ace", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "jack", "queen", "king", "joker", "joker"};
@@ -256,6 +256,7 @@ static std::string cardImagePath(int rank, int suit) {
 
 //gtk widget
 static GtkWidget *makeCard(int rank, int suit, bool faceDown, bool small = false) {
+    //if true show back card
     GtkWidget *frame = gtk_frame_new(nullptr); 
     // use smaller size when small=true for SEVENSTUD
     gtk_widget_set_size_request(frame, small ? 36 : 72, small ? 50 : 100);
@@ -272,7 +273,7 @@ static GtkWidget *makeCard(int rank, int suit, bool faceDown, bool small = false
 
     //loading png image
     std::string path = cardImagePath(rank,suit); 
-    if(g_file_test(path.c_str(), G_FILE_TEST_EXISTS)) {
+    if(g_file_test(path.c_str(), G_FILE_TEST_EXISTS)) {//if image exists -> image
         //scaling image to fit card size
         GdkPixbuf *pix = gdk_pixbuf_new_from_file_at_scale(
         path.c_str(), small ? 32 : 68, small ? 46 : 96, TRUE, nullptr);
@@ -285,7 +286,7 @@ static GtkWidget *makeCard(int rank, int suit, bool faceDown, bool small = false
             return frame; 
         }
     }
-    //text rendering 
+    //fall-back text rendering 
     gtk_style_context_add_class(ctx, "card-face"); 
     char text[32]; 
     std::snprintf(text, sizeof(text), "%s\n%s", rankStr(rank), suitStr(suit)); 
@@ -305,14 +306,14 @@ struct loginData { LoginUI *ui; Client *client; };
 
 static void onLoginClicked (GtkWidget * /*btn*/, gpointer data) {
     auto *cb = static_cast<loginData *>(data); 
-    LoginUI *ui = cb->ui; 
+    LoginUI *ui = cb->ui; //login screen widgets
     Client *client = cb->client; 
 
     const char *user = gtk_entry_get_text(GTK_ENTRY(ui->usernameEntry));
     const char *email = gtk_entry_get_text(GTK_ENTRY(ui->emailEntry));
  
     if (std::strlen(user) == 0) {
-        guiShowError(ui, "Please enter a usename."); 
+        guiShowError(ui, "Please enter a username."); 
         return; 
     }
 
@@ -341,6 +342,7 @@ static void onLoginClicked (GtkWidget * /*btn*/, gpointer data) {
     gtk_widget_hide(ui->spinner);
     
 }
+
 
 LoginUI *guiBuildLogin(Client *client) {
     auto *ui = new LoginUI{}; 
@@ -626,7 +628,7 @@ void guiGameType(SetupUI */*ui*/) {
 
 struct SeatCheckCbData { BotSeatsUI *ui; int botIdx; int seatIdx; };
 
-static void validateStartBtn(BotSeatsUI *ui) {
+static void validateStartBtn(BotSeatsUI *ui) { //if every bot has a selkected seat 
     for (int s = 0; s < ui->numBots; s++) {
         bool found = false;
         for (int b = 0; b < 4; b++) {
@@ -661,12 +663,14 @@ static void onSeatCheckToggled(GtkWidget *btn, gpointer data) {
 }
 
 static void onStartGameClicked(GtkWidget * /*btn*/, gpointer data) {
-    auto *ui = static_cast<BotSeatsUI *>(data);
+    auto *ui = static_cast<BotSeatsUI *>(data); //getting bot seats screen
 
     if (clientIsConnected(gClient)) {
-        // resend mode right before pvai so the server always uses the correct deck,
+    
         // even if an earlier EVENT mode: was dropped while g_gameActive was still true
         static const char *modeNames[] = { "TEXASHOLDEM", "ANTEATER_MODE", "OMAHA", "SEVENSTUD" };
+
+        // resend mode right before pvai so the server always uses the correct deck,
         gClient->send_line(std::string("EVENT mode:") + modeNames[ui->selectedMode]);
 
         // build "EVENT pvai:BOT1,BOT2,..." in seat order (seat 2, 3, ...)
@@ -1091,7 +1095,7 @@ GameUI *guiBuildGame(Client *client) {
     gtk_widget_set_name(ui->bustedOverlay, "busted-overlay");
     gtk_widget_set_halign(ui->bustedOverlay, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(ui->bustedOverlay, GTK_ALIGN_CENTER);
-    ui->bustedLabel = gtk_label_new("You're Out of Coins!");
+    ui->bustedLabel = gtk_label_new("You're Out of Points!");
     gtk_widget_set_name(ui->bustedLabel, "busted-title");
     GtkWidget *bustedSub = gtk_label_new("Add +500 Points with the button below to re-enter next round.");
     gtk_widget_set_name(bustedSub, "busted-sub");
@@ -1210,6 +1214,7 @@ GameUI *guiBuildGame(Client *client) {
 
 /////////////render game /////////////////
 void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
+    //make sure game ui and gamestate exist
     if (!ui || !gs)
         return;
     g_lastGameState = *gs;
@@ -1238,7 +1243,7 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
     gtk_label_set_text(GTK_LABEL(ui->pointsLabel), buf);
 
 
-    // hide/show seat boxes — driven by connected flag, not num_players index
+    // hide/show seat boxes — driven by connected player, not num_players index
     for (int i = 0; i < MAX_PLAYERS; i++) {
         gtk_style_context_remove_class(
             gtk_widget_get_style_context(ui->seatBoxes[i]), "active-turn");
@@ -1248,7 +1253,7 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
             gtk_widget_hide(ui->seatBoxes[i]);
     }
 
-    //perseat update
+    //perseat update: turn, who folded, who has blinds etc
     for (int i = 0; i < MAX_PLAYERS; ++i) {
         const Player &p = gs->players[i];
         GtkStyleContext *seatCtx = gtk_widget_get_style_context(ui->seatBoxes[i]);
@@ -1322,13 +1327,13 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
                 cardFaceDown = (j == 0 || j == 1 || j == 6);     
             }
             else {
-                /*
-                local player always sees all their cards face up at
+                /* local player always sees all their cards face up at
                 showdown everyone sees all cards
                 */
                cardFaceDown =!(showFaceUp);
             }
-
+            
+            //replacing new card images 
             GtkWidget *newCard = makeCard(p.hand[j].rank, p.hand[j].suit, cardFaceDown, smallCard);
             ui->cardImages[i][j] = newCard;
             gtk_box_pack_start(GTK_BOX(cardRow), GTK_WIDGET(newCard), gboolean(FALSE), gboolean(FALSE), guint(0));
@@ -1409,9 +1414,12 @@ void guiRenderGame (GameUI *ui, const GameState *gs, int mySeat) {
         }
     }
 
+    //returning all 5 widgets 
     GList *children = gtk_container_get_children(GTK_CONTAINER(ui->communityBox)); 
     GList *iter = children; 
     for (int i = 0; iter && i < 5; ++i, iter = iter->next) {
+
+        //swapping old card for fresh one 
         GtkWidget *old = GTK_WIDGET(iter->data); 
         GtkWidget *parent = gtk_widget_get_parent(GTK_WIDGET(old)); 
         GtkWidget *fresh = (i<numCommunity) ? makeCard(gs->community[i].rank, gs->community[i].suit, false) : makeCard(0,0,true); 
@@ -1520,7 +1528,7 @@ void guiShowGameWin(GameUI *ui, const char *winnerName) {
             if (p.connected && p.name[0] != '\0')
                 entries[count++] = { p.name, p.points };
         }
-        // simple insertion sort
+        // simple insertion sort by points descending 
         for (int i = 1; i < count; i++) {
             Entry key = entries[i];
             int j = i - 1;
@@ -1566,9 +1574,10 @@ void guiSetLastAction(GameUI *ui, const char *message)
         return;
     }
 
+    //startubg auto hide timer 
     gtk_widget_show(ui->lastActionOverlay);
     ui->lastActionSourceID = g_timeout_add(1000,
-                                           [](gpointer data) -> gboolean {
+                                            [](gpointer data) -> gboolean {
                                                auto *toastUi = static_cast<GameUI *>(data);
                                                if (!toastUi) return G_SOURCE_REMOVE;
                                                toastUi->lastActionSourceID = 0;
@@ -1600,6 +1609,7 @@ static gboolean onTurnTick(gpointer data) {
 void guiStartTimer(GameUI *ui, int seconds) {
     if(!ui) return; 
 
+    //cancelling any existing timer
     if(ui->timersourceID != 0) {
         g_source_remove(ui->timersourceID); 
         ui->timersourceID = 0; 
@@ -1610,10 +1620,12 @@ void guiStartTimer(GameUI *ui, int seconds) {
         return; 
     }
 
+    //sets starting count 
     ui->secondsRemaining = seconds; 
     char buf[16]; 
     std::snprintf(buf, sizeof(buf), "%ds", seconds); 
     gtk_label_set_text(GTK_LABEL(ui->turnTimerLabel), buf); 
+    //storing id so can cancel later
     ui->timersourceID = g_timeout_add(1000, onTurnTick, ui); 
 }
 
@@ -1626,6 +1638,7 @@ void guiClientInit(int argc, char **argv, Client *client,
     if (g_assetRoot.empty() && getcwd(cwdBuf, sizeof(cwdBuf)))
         g_assetRoot = std::string(cwdBuf) + "/";
 
+    //saving network client so all buttons can access
     gClient = client;
     gtk_init(&argc, &argv); 
     loadStyles(); 
@@ -1635,6 +1648,7 @@ void guiClientInit(int argc, char **argv, Client *client,
     gtk_window_set_default_size(GTK_WINDOW(gWindow), 820, 620);
     g_signal_connect(gWindow, "destroy", G_CALLBACK(onClientWindowDestroy), nullptr); 
 
+    //screen switcher 
     gStack = gtk_stack_new(); 
     gtk_stack_set_transition_type(GTK_STACK(gStack), GTK_STACK_TRANSITION_TYPE_SLIDE_LEFT); 
     gtk_stack_set_transition_duration(GTK_STACK(gStack), 260); 
