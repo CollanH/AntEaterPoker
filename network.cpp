@@ -13,6 +13,9 @@
 namespace {
 constexpr size_t kMaxNameLen = sizeof(Player{}.name);
 constexpr size_t kReadBufferSize = 1024;
+// caps how much unterminated data we'll buffer per client before giving up;
+// prevents a client that never sends '\n' from growing read_buffer without bound
+constexpr size_t kMaxLineBufferSize = 8192;
 
 // Retry short writes until the full payload is pushed or the socket fails.
 bool send_all(const int sockfd, const std::string& payload) {
@@ -534,6 +537,11 @@ bool Server::read_from_client(ClientConnection& client) {
         }
 
         newline_pos = client.read_buffer.find('\n');
+    }
+
+    // a client withholding '\n' forever would otherwise grow read_buffer unbounded
+    if (client.read_buffer.size() > kMaxLineBufferSize) {
+        return false;
     }
 
     return true;

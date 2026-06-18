@@ -32,6 +32,20 @@ static int  g_pvpWaitSecs        = 0;      // server-side PvP waiting room count
 static int  g_pvpWaitTicks       = 0;      // 100ms ticks within current second (10 per second)
 static int  g_gameOverDelay      = 0;      // ticks until END is broadcast after last-player-wins
 
+// strips protocol delimiter/control characters from untrusted client text
+// (e.g. usernames) so they can't desync the ':'/'|' delimited wire format
+static std::string serverSanitizeName(const std::string &raw)
+{
+    std::string out;
+    for (char c : raw)
+    {
+        if (c == ':' || c == '|' || static_cast<unsigned char>(c) < 0x20)
+            continue;
+        out += c;
+    }
+    return out;
+}
+
 /* -------- Card Formatting -------- */
 
 static std::string cardStr(Card c)
@@ -387,6 +401,8 @@ static std::string serverApplyAction(int seat, const char *atype, int amount)
     }
     else if (strcmp(atype, "raise") == 0)
     {
+        if (amount < 0) amount = 0;
+
         // pay the call portion first
         payment = (call_amt > g_gameState.players[seat].points)
                   ? g_gameState.players[seat].points : call_amt;
@@ -1373,8 +1389,8 @@ static gboolean pollTick(gpointer data)
             {
                 rest  = payload.substr(5);
                 colon = rest.find(':');
-                std::string uname = (colon != std::string::npos)
-                                    ? rest.substr(0, colon) : rest;
+                std::string uname = serverSanitizeName((colon != std::string::npos)
+                                    ? rest.substr(0, colon) : rest);
                 s = serverFindHumanSeatByFd(events[i].client_fd);
                 if (s < 0)
                     s = serverFindJoinSeat();
@@ -1547,6 +1563,7 @@ static gboolean pollTick(gpointer data)
                         {
                             try { amount = std::stoi(rest.substr(colon + 1)); }
                             catch (...) { amount = 0; }
+                            if (amount < 0) amount = 0;
                         }
                         actionSummary = serverApplyAction(g_gameState.current_seat, atype.c_str(), amount);
                         if (!actionSummary.empty())

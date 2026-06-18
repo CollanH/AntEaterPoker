@@ -2,7 +2,10 @@ bin/poker_server
 bin/poker_client
 bin/poker_comm
 bin/test_game
+bin/test_bot
 build/
 test_game
 *.o
 *.a
+*.dSYM/
+.DS_Store

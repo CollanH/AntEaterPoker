@@ -24,7 +24,6 @@ struct Card {
 
 struct Player {
     char name[32];
-    char password[32];
     int seat;
     int points;
     Card hand[7];       // hole cards - max 7 for Seven-Card Stud, 4 for Omaha, 2 for Hold'em
