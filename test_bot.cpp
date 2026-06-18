@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstring>
 
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
 //valid raise amounts per the user manual raise buttons
 static const int RAISE_OPTIONS[6] = {5, 10, 25, 50, 100, 500};
 
@@ -14,6 +16,8 @@ void      setHand(GameState *gs, int seat, int r0, int s0, int r1, int s1);
 const char *profileName(BotProfile p);
 const char *actionName(BotActionType t);
 
+// Creates a clean GameState with nPlayers connected players, each with startPoints chips.
+// Phase starts at PREFLOP. Used by every test to set up a fresh table.
 GameState makeTestState(int nPlayers, GameMode mode, int startPoints)
 {
     GameState gs;
@@ -34,7 +38,9 @@ GameState makeTestState(int nPlayers, GameMode mode, int startPoints)
     return gs;
 }
 
-//sets two hole cards for a player without using the deck
+// Directly assigns 2 hole cards to a seat without going through the deck.
+// r0/s0 = rank and suit of first card, r1/s1 = second card.
+// Ace = rank 1 (NOT 14 — eff() handles the conversion internally).
 void setHand(GameState *gs, int seat, int r0, int s0, int r1, int s1)
 {
     gs->players[seat].hand[0].rank = r0;
@@ -44,6 +50,9 @@ void setHand(GameState *gs, int seat, int r0, int s0, int r1, int s1)
     gs->players[seat].hand_size    = 2;
 }
 
+// Returns 1 if amount is a legal raise: either an all-in (== playerPoints)
+// or one of the 6 fixed button values {5,10,25,50,100,500}.
+// Used to verify that every bot raise comes from a valid denomination.
 int isValidRaise(int amount, int playerPoints)
 {
     int i;
@@ -62,6 +71,7 @@ int isValidRaise(int amount, int playerPoints)
     return 0;
 }
 
+// Display helpers used only for the validity test's printf output.
 const char *profileName(BotProfile p)
 {
     switch (p)
@@ -86,7 +96,15 @@ const char *actionName(BotActionType t)
     }
 }
 
-// ── Validity: every bot returns legal actions across all modes and phases ─────
+// ── Validity: every bot returns legal actions across all modes and phases ──────
+//
+// Smoke test: runs all 4 profiles x 4 modes x 3 phases = 48 combinations.
+// For each combination it deals a real hand via DeckManager then calls BotDecide.
+// Asserts:
+//   1. The returned action type is one of the 4 valid enum values.
+//   2. If the action is RAISE, the amount passes isValidRaise() — i.e. it is
+//      a valid button denomination or an all-in.
+// This catches any path through BotDecide that returns garbage or an out-of-range amount.
 
 void testActionValidity()
 {
@@ -106,11 +124,14 @@ void testActionValidity()
     {
         for (phi = 0; phi < 3; phi++)
         {
+            // Build a fresh 3-player state and deal real hole cards via DeckManager
             gs   = makeTestState(3, modes[mi], 100);
             deck = new DeckManager(gs);
             deck->setupDeck(modes[mi]);
             deck->dealHoleCards();
 
+            // Deal community cards up to the target phase so evalBotHand has
+            // real board cards to work with (matters for Anita and Aldrich)
             if (phases[phi] == FLOP || phases[phi] == RIVER)
             {
                 gs.phase = FLOP;
@@ -118,6 +139,7 @@ void testActionValidity()
             }
             if (phases[phi] == RIVER)
             {
+                // deal turn and river cards one at a time
                 deck->dealCommunityCards(1);
                 deck->dealCommunityCards(1);
             }
@@ -128,7 +150,10 @@ void testActionValidity()
             {
                 a = BotDecide(profiles[pi], &gs, 0, 0);
 
+                // action type must be one of the 4 valid enum values
                 assert(a.type >= BOT_ACTION_FOLD && a.type <= BOT_ACTION_RAISE);
+
+                // raise amount must be a legal denomination or an all-in
                 if (a.type == BOT_ACTION_RAISE)
                 {
                     assert(isValidRaise(a.amount, gs.players[0].points));
@@ -152,6 +177,11 @@ void testActionValidity()
 
 // ── Zotty: distributes actions roughly uniformly ──────────────────────────────
 
+// Runs 300 trials at RIVER with callAmount=10 (so fold/call/raise are all live).
+// Each of the 3 branches in zottyDecide fires ~33% of the time.
+// Asserts each counter exceeds 60 — wide margin to avoid flakiness from randomness.
+// RIVER phase is used so the fold-protection guard in BotDecide is inactive
+// and folds are actually returned (the guard converts early folds to calls/checks).
 void testZottyIsRandom()
 {
     GameState   gs;
@@ -186,6 +216,10 @@ void testZottyIsRandom()
            folds, calls, raises);
 }
 
+// Runs 100 trials with callAmount=0 (free action — no bet to call).
+// Zotty's fold branch converts to CHECK when callAmount==0, and
+// the call branch also returns CHECK. So FOLD and CALL must never appear.
+// This proves the free-check conversion works for Zotty.
 void testZottyNeverFoldsFree()
 {
     GameState   gs;
@@ -206,8 +240,10 @@ void testZottyNeverFoldsFree()
     printf("PASS: testZottyNeverFoldsFree  never folded or called on free check (100 trials)\n");
 }
 
-// ── Antsy: always raises all-in regardless of hand ───────────────────────────
+// ── Antsy: always raises all-in regardless of hand ────────────────────────────
 
+// Antsy's entire decision function is: raise for all chips, no card evaluation.
+// 50 trials verifies it is deterministic and always returns the player's full stack.
 void testAntsyAlwaysRaises()
 {
     GameState   gs;
@@ -223,14 +259,19 @@ void testAntsyAlwaysRaises()
     {
         a = BotDecide(BOT_ANTSY, &gs, 0, 0);
         assert(a.type   == BOT_ACTION_RAISE);
-        assert(a.amount == gs.players[0].points);
+        assert(a.amount == gs.players[0].points); // always the full stack (all-in)
     }
     printf("PASS: testAntsyAlwaysRaises  50 trials, always all-in (%d pts)\n",
            gs.players[0].points);
 }
 
-// ── Anita: folds high card, calls pocket pair ─────────────────────────────────
+// ── Anita: folds high card, calls pocket pair ──────────────────────────────────
 
+// 2-7 offsuit is the worst possible starting hand — evalBotHand returns HIGH_CARD.
+// Anita folds any HIGH_CARD hand vs a bet. Tests two sub-cases:
+//   vs callAmount=10: all 20 trials must return FOLD
+//   vs callAmount=0:  all 20 trials must return CHECK (never fold for free)
+// RIVER phase is used so the fold-protection guard is inactive.
 void testAnitaFoldsHighCard()
 {
     GameState gs;
@@ -256,7 +297,7 @@ void testAnitaFoldsHighCard()
     }
     printf("PASS: testAnitaFoldsHighCard  folded 20/20 with 2-7 offsuit vs bet\n");
 
-    // free action: check instead of fold
+    // free action: check instead of fold (never throw away a free look)
     for (i = 0; i < 20; i++)
     {
         a = BotDecide(BOT_ANITA, &gs, 0, 0);
@@ -265,6 +306,12 @@ void testAnitaFoldsHighCard()
     printf("PASS: testAnitaChecksHighCardFree  checked 20/20 with 2-7 offsuit on free action\n");
 }
 
+// Pocket nines = PAIR. Anita calls reasonable bets with a pair (pot odds are fine).
+// Tests two sub-cases:
+//   vs callAmount=10: all 20 trials must return CALL
+//   vs callAmount=0:  all 20 trials must return CHECK
+// PREFLOP phase is used — fold-protection guard would also protect here but
+// Anita genuinely wants to call with a pair so it doesn't matter.
 void testAnitaCallsPocketPair()
 {
     GameState gs;
@@ -284,7 +331,7 @@ void testAnitaCallsPocketPair()
     }
     printf("PASS: testAnitaCallsPocketPair  called 20/20 with pocket 9s vs bet of 10\n");
 
-    // callAmount=0: Anita should check for free rather than fold
+    // callAmount=0: check for free rather than doing nothing
     for (i = 0; i < 20; i++)
     {
         a = BotDecide(BOT_ANITA, &gs, 0, 0);
@@ -293,9 +340,13 @@ void testAnitaCallsPocketPair()
     printf("PASS: testAnitaChecksPocketPairFree  checked 20/20 with pocket 9s on free action\n");
 }
 
-// ── Aldrich: Monte Carlo decisions reflect real equity ────────────────────────
+// ── Aldrich: Monte Carlo decisions reflect real equity ─────────────────────────
 
-//AA heads-up preflop ~85% equity -> should raise consistently (street cap = 25 preflop)
+// Pocket Aces heads-up preflop = ~85% simulated win rate.
+// Aldrich's threshold at PREFLOP is 40%, so winRate (0.85) >> threshold.
+// With winRate >= 0.80 Aldrich enters the pot-sized raise branch.
+// Asserts > 20/30 trials return RAISE — allows a few misses from Monte Carlo variance.
+// Note: the raise is capped at 25 at PREFLOP (streetCap), so amount will be <= 25.
 void testAldrichStrongHandRaises()
 {
     GameState gs;
@@ -304,7 +355,7 @@ void testAldrichStrongHandRaises()
     int       i;
 
     gs = makeTestState(2, TEXASHOLDEM, 500);
-    setHand(&gs, 0, 1, SPADES, 1, HEARTS); //pocket Aces
+    setHand(&gs, 0, 1, SPADES, 1, HEARTS); //pocket Aces (rank 1 = Ace)
     gs.phase = PREFLOP;
 
     raises = 0;
@@ -321,7 +372,10 @@ void testAldrichStrongHandRaises()
            raises);
 }
 
-//2-7 vs 5 opponents at river ~10% equity -> should mostly fold, occasionally bluff
+// 2-7 offsuit vs 5 opponents at RIVER = ~10% simulated win rate.
+// RIVER threshold is 25%, so winRate (0.10) < threshold — Aldrich should fold.
+// Exception: 20% bluff chance at river into small bets, so some raises are expected.
+// Asserts > 20/40 fold vs a bet, and > 10/20 check on free action.
 void testAldrichWeakHandFolds()
 {
     GameState gs;
@@ -341,7 +395,7 @@ void testAldrichWeakHandFolds()
     gs.community[4].rank = 12; gs.community[4].suit = DIAMONDS;
     gs.phase = RIVER; // fold-protection disabled at RIVER
 
-    // vs a bet: should mostly fold (~80%) or bluff-raise (20% chance at river)
+    // vs a bet: should mostly fold (~80%) — allow for the 20% river bluff
     folds = 0;
     for (i = 0; i < 40; i++)
     {
@@ -352,7 +406,7 @@ void testAldrichWeakHandFolds()
     printf("PASS: testAldrichWeakHandFolds  folded %d/40 times with 2-7 vs 5 opponents at river\n",
            folds);
 
-    // free action: should check instead of fold
+    // free action: equity too low to raise, so check instead of fold
     checks = 0;
     for (i = 0; i < 20; i++)
     {
@@ -364,7 +418,10 @@ void testAldrichWeakHandFolds()
            checks);
 }
 
-//royal flush vs 1 opponent: Aldrich must raise 500 every single time
+// Royal flush = ~100% simulated win rate. winRate >= 0.80 triggers the
+// pot-sized raise branch. pot=500 and chips=500 so potSizedRaise(500,500)=500.
+// No street cap at RIVER (streetCap=0). Asserts every single trial raises 500.
+// This is the strongest possible Aldrich signal — zero variance expected.
 void testAldrichRoyalFlushRaises()
 {
     GameState gs;
@@ -375,8 +432,8 @@ void testAldrichRoyalFlushRaises()
     gs.phase = RIVER;
     gs.pot   = 500; // pot must be >= 500 so potSizedRaise(500, 500) returns 500
 
-    //give bot a royal flush in hearts on the board
-    setHand(&gs, 0, 1, HEARTS, 13, HEARTS); //A, K of hearts as hole cards
+    //give bot a royal flush: A♥ K♥ as hole cards, Q♥ J♥ 10♥ on the board
+    setHand(&gs, 0, 1, HEARTS, 13, HEARTS); // A and K of hearts
     gs.community[0].rank = 12; gs.community[0].suit = HEARTS; //Q
     gs.community[1].rank = 11; gs.community[1].suit = HEARTS; //J
     gs.community[2].rank = 10; gs.community[2].suit = HEARTS; //10
@@ -391,14 +448,17 @@ void testAldrichRoyalFlushRaises()
     printf("PASS: testAldrichRoyalFlushRaises  raised 500 every time with royal flush\n");
 }
 
-// ── zero-coins guard tests ────────────────────────────────────────────────────
-// Replicates the exact guard added in poker_server.cpp pollTick:
+// ── zero-coins guard tests ─────────────────────────────────────────────────────
+//
+// In poker_server.cpp pollTick(), before calling BotDecide the server checks:
 //   if (g_gameState.players[seat].points == 0) atype = "fold";
 //
-// Before the fix, BotDecide ran even with 0 points and the bot would
-// "call" for free (payment capped at 0), stalling the round indefinitely.
+// Without this guard a 0-point bot could call for 0 chips indefinitely (the
+// payment is capped at min(callAmt, points) = 0), stalling the betting round.
+// These tests replicate that exact guard via serverBotAction() to prove it works.
 
-// mirrors the server guard: force-fold if broke, otherwise run BotDecide
+// Mirrors the server guard: if the bot has 0 chips, force-fold without calling BotDecide.
+// Otherwise run BotDecide normally and return the action as a string.
 static const char *serverBotAction(const GameState *gs, int seat,
                                    int callAmt, BotProfile profile)
 {
@@ -416,7 +476,8 @@ static const char *serverBotAction(const GameState *gs, int seat,
     }
 }
 
-// 0-point bot is force-folded for all four profiles
+// All 4 profiles with 0 points and a pending bet must return "fold".
+// The guard fires before BotDecide — none of the personality functions run.
 void testZeroCoinsAlwaysFolds()
 {
     static const struct { BotProfile p; const char *name; } profiles[] = {
@@ -426,8 +487,9 @@ void testZeroCoinsAlwaysFolds()
         { BOT_ANTSY,   "BOT_ANTSY"   },
     };
 
+    // 0 starting points — guard should fire for all profiles
     GameState gs = makeTestState(2, TEXASHOLDEM, 0);
-    setHand(&gs, 0, 1, HEARTS, 13, HEARTS);
+    setHand(&gs, 0, 1, HEARTS, 13, HEARTS);  // give it a strong hand — doesn't matter
     setHand(&gs, 1, 2, SPADES,  7, CLUBS);
 
     for (int i = 0; i < 4; i++)
@@ -439,19 +501,23 @@ void testZeroCoinsAlwaysFolds()
     }
 }
 
-// 0-point bot folds even when call_amt == 0 (no pending bet)
-// before the fix it would check for free, which stalled the round
+// 0-point bot with callAmt=0 (free action) must still fold.
+// Without the guard, BOT_ZOTTY's fold branch converts to CHECK when callAmt==0,
+// meaning the bot checks for free forever and the round never advances.
 void testZeroCoinsFoldsOnFreeCheck()
 {
     GameState gs = makeTestState(2, TEXASHOLDEM, 0);
     setHand(&gs, 0, 1, HEARTS, 13, HEARTS);
 
+    // callAmt=0 but 0 chips — guard must fold anyway
     const char *action = serverBotAction(&gs, 0, 0, BOT_ZOTTY);
     assert(strcmp(action, "fold") == 0);
     printf("PASS: testZeroCoinsFoldsOnFreeCheck  0-pt bot, no pending bet -> fold (not free check)\n");
 }
 
-// bot WITH chips is not force-folded — BotDecide runs normally
+// Bot WITH chips must NOT be force-folded — BotDecide runs normally.
+// Gives Aldrich a royal flush with 500 chips; guard does not fire; BotDecide
+// returns raise. Proves the guard is conservative and only fires at exactly 0.
 void testNonZeroCoinsRunsBotDecide()
 {
     GameState gs = makeTestState(2, TEXASHOLDEM, 500);
@@ -468,7 +534,9 @@ void testNonZeroCoinsRunsBotDecide()
     printf("PASS: testNonZeroCoinsRunsBotDecide  Aldrich royal flush 500 pts -> raise (guard did not fire)\n");
 }
 
-// ── main ─────────────────────────────────────────────────────────────────────
+// ── main ──────────────────────────────────────────────────────────────────────
+// Runs all tests in order. assert() kills the program on first failure and
+// prints the file/line of the failed assertion. If all pass, prints summary.
 
 int main()
 {
