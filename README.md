@@ -4,8 +4,6 @@ A networked multiplayer poker game written in C++ with a GTK3 GUI, built as a cl
 
 Supports up to 7 players over TCP, four game modes, four AI bot personalities, and a custom 67-card "Anteater Mode" variant with wildcards.
 
-![choose player mode](docs/screenshots/choose%20player%20mode.jpg)
-
 ## Features
 
 - Up to 7 players over TCP, with automatic bot fill for empty seats
